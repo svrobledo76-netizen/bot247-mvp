@@ -1,0 +1,6 @@
+psycopg2-binary
+pgvector
+google-genai
+pdfplumber
+python-dotenv
+tiktoken
