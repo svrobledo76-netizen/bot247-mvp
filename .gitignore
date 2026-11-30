@@ -19,3 +19,6 @@ respaldo_*.json
 
 # Local configuration
 .vscode/
+client_secret*.json
+credentials.json
+token.json

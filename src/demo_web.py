@@ -447,3 +447,9 @@ nueva();
 </body>
 </html>
 """
+
+
+# Google Calendar OAuth2
+from calendar_oauth import router as calendar_router
+
+app.include_router(calendar_router)

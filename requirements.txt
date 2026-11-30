@@ -9,3 +9,7 @@ fastapi
 uvicorn
 httpx
 requests
+google-api-python-client
+google-auth-oauthlib
+cryptography
+tzdata
