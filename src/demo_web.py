@@ -172,10 +172,32 @@ def chat(data: ChatRequest, request_auth=Depends(authorize)):
         if sid:
             session = sessions.get(sid)
 
-            if not session or session["negocio"] != data.negocio:
+            if session and session["negocio"] != data.negocio:
                 raise HTTPException(
                     400, "Inicia una nueva conversacion"
                 )
+
+            if not booking_store.restore_session(
+                sid, TENANTS[data.negocio]
+            ):
+                raise HTTPException(
+                    400, "Inicia una nueva conversacion"
+                )
+
+            if session is None:
+                if len(sessions) >= 50:
+                    raise HTTPException(
+                        429, "Demo temporalmente ocupada"
+                    )
+
+                session = {
+                    "negocio": data.negocio,
+                    "history": [],
+                    "busy": False,
+                    "updated": now
+                }
+
+                sessions[sid] = session
         else:
             if len(sessions) >= 50:
                 raise HTTPException(
@@ -183,6 +205,10 @@ def chat(data: ChatRequest, request_auth=Depends(authorize)):
                 )
 
             sid = secrets.token_urlsafe(24)
+
+            booking_store.create_session(
+                sid, TENANTS[data.negocio]
+            )
 
             session = {
                 "negocio": data.negocio,
@@ -210,6 +236,29 @@ def chat(data: ChatRequest, request_auth=Depends(authorize)):
     })
 
     try:
+        if data.negocio == "clinica":
+            booking_answer = handle_booking(
+                mensaje, history, session, sid
+            )
+
+            if booking_answer is not None:
+                history.append({
+                    "role": "model",
+                    "parts": [{"text": booking_answer}]
+                })
+
+                with lock:
+                    session["history"] = history[-10:]
+                    session["updated"] = time.time()
+
+                return {
+                    "respuesta": booking_answer,
+                    "session": sid,
+                    "segundos": round(
+                        time.monotonic() - inicio, 2
+                    )
+                }
+
         chunks = retrieve(TENANTS[data.negocio], mensaje)
 
         context = "\n\n---\n\n".join(
@@ -453,3 +502,7 @@ nueva();
 from calendar_oauth import router as calendar_router
 
 app.include_router(calendar_router)
+
+from booking_chat import handle_booking
+
+import booking_store
