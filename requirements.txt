@@ -5,3 +5,7 @@ google-genai
 pdfplumber
 python-dotenv
 tiktoken
+fastapi
+uvicorn
+httpx
+requests
