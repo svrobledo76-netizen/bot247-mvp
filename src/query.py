@@ -25,7 +25,7 @@ SYSTEM_PROMPT = """Eres el asistente virtual de un negocio. Respondes SOLO con l
 
 Reglas:
 1. Si la respuesta está en el contexto, responde de forma clara y concisa.
-2. Si NO está en el contexto, responde exactamente: "No tengo esa información. ¿Quieres que te contacte un humano?"
+2. Si NO está en el contexto, responde exactamente: "No tengo esa información. Puedes consultarlo directamente con el responsable del negocio."
 3. Nunca inventes precios, horarios ni políticas.
 4. Responde en español, con tono amable y profesional.
 """
@@ -76,7 +76,7 @@ def answer(tenant_name: str, question: str) -> dict:
 
     if not chunks:
         return {
-            "answer": "No tengo esa información. ¿Quieres que te contacte un humano?",
+            "answer": "No tengo esa información. Puedes consultarlo directamente con el responsable del negocio.",
             "sources": [],
             "confidence": 0.0
         }
