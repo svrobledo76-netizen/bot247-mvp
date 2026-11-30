@@ -90,6 +90,47 @@ class ChatRequest(BaseModel):
     session: str = Field(default="", max_length=100)
 
 
+
+def validar_respuesta(texto, negocio):
+    import re
+    import unicodedata
+
+    normalizado = "".join(
+        c for c in unicodedata.normalize("NFD", texto.lower())
+        if unicodedata.category(c) != "Mn"
+    )
+
+    responsable = (
+        "recepci\u00f3n de la cl\u00ednica"
+        if negocio == "clinica"
+        else "el encargado de la barberia"
+    )
+
+    if re.search(r"\bhuman[oa]s?\b", normalizado):
+        return (
+            "Puedes consultar esta informaci\u00f3n directamente con "
+            + responsable + "."
+        )
+
+    patrones_datos = [
+        r"\b(?:tu|su)\s+(?:nombre|apellido|telefono|celular|correo|direccion)",
+        r"\bnombre completo\b",
+        r"\bdatos personales\b",
+        r"\bcurp\b",
+        r"\bidentificacion oficial\b"
+    ]
+
+    if any(re.search(p, normalizado) for p in patrones_datos):
+        return (
+            "Por el momento no puedo verificar la disponibilidad "
+            "ni registrar citas desde esta demostraci\u00f3n. "
+            "Puedes confirmar el horario directamente con "
+            + responsable + "."
+        )
+
+    return texto
+
+
 @app.post("/demo/chat")
 def chat(data: ChatRequest, request_auth=Depends(authorize)):
     inicio = time.monotonic()
@@ -197,6 +238,8 @@ def chat(data: ChatRequest, request_auth=Depends(authorize)):
         )
 
         answer = (result.text or "").strip()
+        if answer:
+            answer = validar_respuesta(answer, data.negocio)
 
         if not answer:
             raise RuntimeError("Empty answer")
