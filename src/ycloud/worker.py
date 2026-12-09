@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .event_repository import conectar
 from .event_processor import procesar_siguiente
+from .auto_dispatch import despachar_respuesta
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -105,7 +106,9 @@ async def trabajador():
                     procesar_siguiente
                 )
 
-                if resultado is None:
+                salida = await despachar_respuesta()
+
+                if resultado is None and salida is None:
                     await asyncio.sleep(2)
 
                 elif resultado == "error":

@@ -8,6 +8,7 @@ from psycopg2.extras import Json
 
 from .config import numero_valido
 from .event_repository import conectar
+from .auto_reply import encolar_respuesta
 from .message_status import procesar_saliente
 
 logger = logging.getLogger("conecta.ycloud")
@@ -90,6 +91,7 @@ def procesar_entrante(cur, evento):
             %s, 'received', %s
         )
         ON CONFLICT DO NOTHING
+        RETURNING id
     """, (
         tenant,
         wamid,
@@ -99,6 +101,11 @@ def procesar_entrante(cur, evento):
         Json({"body": body}),
         fecha
     ))
+
+    row = cur.fetchone()
+
+    if row is not None:
+        encolar_respuesta(cur, str(row[0]))
 
     return "processed"
 
