@@ -506,3 +506,7 @@ app.include_router(calendar_router)
 from booking_chat import handle_booking
 
 import booking_store
+
+from ycloud.integration import instalar_ycloud
+
+instalar_ycloud(app)

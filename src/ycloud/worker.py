@@ -1,0 +1,129 @@
+import os
+import asyncio
+import logging
+import time
+
+from uuid import UUID
+from contextlib import closing
+from starlette.concurrency import run_in_threadpool
+
+from .event_repository import conectar
+from .event_processor import procesar_siguiente
+
+logger = logging.getLogger("conecta.ycloud")
+
+RETENTION_DAYS = 30
+MAINTENANCE_SECONDS = 3600
+
+
+def mantenimiento(cur, tenant):
+
+    # Recuperar envios interrumpidos sin reenviarlos.
+    cur.execute("""
+        UPDATE ycloud_test.mensajes
+        SET estado = 'uncertain',
+            fecha_actualizacion = NOW()
+        WHERE tenant_id = %s
+          AND direccion = 'outbound'
+          AND estado = 'sending'
+          AND fecha_actualizacion <
+              NOW() - INTERVAL '5 minutes'
+    """, (tenant,))
+
+    recuperados = cur.rowcount
+
+    # Cerrar eventos antiguos que siguen pendientes.
+    cur.execute("""
+        UPDATE ycloud_test.webhook_events
+        SET estado = 'failed',
+            ultimo_error = 'RetentionExpired',
+            procesado_en = NOW()
+        WHERE estado IN ('pending', 'processing')
+          AND recibido_en <
+              NOW() - INTERVAL '1 day' * %s
+    """, (RETENTION_DAYS,))
+
+    # Eliminar payloads antiguos.
+    # Conservar IDs y hashes para deduplicacion.
+    cur.execute("""
+        UPDATE ycloud_test.webhook_events
+        SET payload = NULL
+        WHERE payload IS NOT NULL
+          AND recibido_en <
+              NOW() - INTERVAL '1 day' * %s
+          AND estado IN (
+              'processed', 'failed', 'ignored'
+          )
+    """, (RETENTION_DAYS,))
+
+    eliminados = cur.rowcount
+
+    return recuperados, eliminados
+
+
+def ejecutar_mantenimiento():
+
+    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+            return mantenimiento(cur, tenant)
+
+
+async def trabajador():
+
+    ultimo_mantenimiento = None
+
+    logger.info("Worker YCloud iniciado")
+
+    try:
+        while True:
+
+            try:
+                ahora = time.monotonic()
+
+                if (
+                    ultimo_mantenimiento is None
+                    or ahora - ultimo_mantenimiento
+                        >= MAINTENANCE_SECONDS
+                ):
+                    recuperados, eliminados = (
+                        await run_in_threadpool(
+                            ejecutar_mantenimiento
+                        )
+                    )
+
+                    logger.info(
+                        "Mantenimiento: "
+                        "recuperados=%s payloads=%s",
+                        recuperados, eliminados
+                    )
+
+                    ultimo_mantenimiento = ahora
+
+                resultado = await run_in_threadpool(
+                    procesar_siguiente
+                )
+
+                if resultado is None:
+                    await asyncio.sleep(2)
+
+                elif resultado == "error":
+                    await asyncio.sleep(1)
+
+                else:
+                    await asyncio.sleep(0.1)
+
+            except asyncio.CancelledError:
+                raise
+
+            except Exception as exc:
+                logger.error(
+                    "Error worker YCloud: %s",
+                    type(exc).__name__
+                )
+
+                await asyncio.sleep(5)
+
+    finally:
+        logger.info("Worker YCloud detenido")
