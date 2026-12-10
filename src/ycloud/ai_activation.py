@@ -9,6 +9,7 @@ from .config import (
 )
 
 from .ai_queue import encolar_generacion
+from .circuit_breaker import canal_bloqueado
 from .ai_processor import PREGUNTAS_DEMO
 
 
@@ -70,6 +71,13 @@ def encolar_inteligente(cur, mensaje_id):
     config = configuracion_ia()
 
     if config is None:
+        return None
+
+    if canal_bloqueado(
+        cur,
+        config["tenant_id"],
+        config["negocio"]
+    ):
         return None
 
     mensaje_id = str(UUID(str(mensaje_id)))

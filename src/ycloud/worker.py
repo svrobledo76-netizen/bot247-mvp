@@ -19,11 +19,11 @@ logger = logging.getLogger("conecta.ycloud")
 
 RETENTION_DAYS = 30
 MAINTENANCE_SECONDS = 3600
+RECOVERY_SECONDS = 60
 
 
-def mantenimiento(cur, tenant):
+def recuperar_envios(cur, tenant):
 
-    # Recuperar envios interrumpidos sin reenviarlos.
     cur.execute("""
         UPDATE ycloud_test.mensajes
         SET estado = 'uncertain',
@@ -35,7 +35,21 @@ def mantenimiento(cur, tenant):
               NOW() - INTERVAL '5 minutes'
     """, (tenant,))
 
-    recuperados = cur.rowcount
+    return cur.rowcount
+
+
+def ejecutar_recuperacion():
+
+    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+            return recuperar_envios(cur, tenant)
+
+
+def mantenimiento(cur, tenant):
+
+    recuperados = recuperar_envios(cur, tenant)
 
     # Cerrar eventos antiguos que siguen pendientes.
     cur.execute("""
@@ -93,6 +107,7 @@ def mantenimiento_ia():
 async def trabajador():
 
     ultimo_mantenimiento = None
+    ultima_recuperacion = None
     ultimo_mantenimiento_ia = None
 
     logger.info("Worker YCloud iniciado")
@@ -102,6 +117,25 @@ async def trabajador():
 
             try:
                 ahora = time.monotonic()
+
+                if (
+                    ultima_recuperacion is None
+                    or ahora - ultima_recuperacion
+                        >= RECOVERY_SECONDS
+                ):
+
+                    recuperados = await run_in_threadpool(
+                        ejecutar_recuperacion
+                    )
+
+                    if recuperados:
+                        logger.warning(
+                            "Envios recuperados: %s",
+                            recuperados
+                        )
+
+                    ultima_recuperacion = ahora
+
 
                 if (
                     ultimo_mantenimiento is None

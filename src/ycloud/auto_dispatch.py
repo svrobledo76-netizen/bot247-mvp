@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .config import obtener_configuracion, numero_valido
 from .event_repository import conectar
+from .circuit_breaker import canal_bloqueado
 from .message_service import enviar_registrado
 
 from .auto_reply import (
@@ -30,6 +31,9 @@ def seleccionar_respuesta(cur):
 
     if not numero_valido(sender) or sender == recipient:
         raise ValueError("Emisor invalido")
+
+    if canal_bloqueado(cur, tenant, sender):
+        return None
 
     cur.execute("""
         SELECT salida.id

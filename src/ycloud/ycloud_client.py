@@ -1,4 +1,5 @@
 import uuid
+import re
 import httpx
 
 from .config import (
@@ -10,10 +11,85 @@ from .config import (
 
 class YCloudError(Exception):
 
-    def __init__(self, estado, http_status=None):
+    def __init__(
+        self,
+        estado,
+        http_status=None,
+        provider_error_code=None,
+        provider_request_id=None,
+        provider_fbtrace_id=None,
+        provider_api_code=None
+    ):
         self.estado = estado
         self.http_status = http_status
+        self.provider_error_code = provider_error_code
+        self.provider_request_id = provider_request_id
+        self.provider_fbtrace_id = provider_fbtrace_id
+        self.provider_api_code = provider_api_code
+
         super().__init__(estado)
+
+
+def identificador_seguro(value):
+
+    if isinstance(value, bool):
+        return None
+
+    if not isinstance(value, (str, int)):
+        return None
+
+    value = str(value)
+
+    if not re.fullmatch(
+        r"[A-Za-z0-9_.:-]{1,128}", value
+    ):
+        return None
+
+    return value
+
+
+def extraer_error_proveedor(response):
+
+    resultado = {
+        "provider_error_code": None,
+        "provider_request_id": None,
+        "provider_fbtrace_id": None,
+        "provider_api_code": None
+    }
+
+    try:
+        data = response.json()
+    except ValueError:
+        return resultado
+
+    if not isinstance(data, dict):
+        return resultado
+
+    error = data.get("error")
+
+    if not isinstance(error, dict):
+        return resultado
+
+    meta = error.get("whatsappApiError")
+
+    if not isinstance(meta, dict):
+        meta = {}
+
+    resultado.update({
+        "provider_error_code":
+            identificador_seguro(meta.get("code")),
+
+        "provider_request_id":
+            identificador_seguro(error.get("requestId")),
+
+        "provider_fbtrace_id":
+            identificador_seguro(meta.get("fbtrace_id")),
+
+        "provider_api_code":
+            identificador_seguro(error.get("code"))
+    })
+
+    return resultado
 
 
 async def enviar_mensaje_whatsapp(to, body):
@@ -90,7 +166,9 @@ async def enviar_mensaje_whatsapp(to, body):
         )
 
         raise YCloudError(
-            estado, response.status_code
+            estado,
+            response.status_code,
+            **extraer_error_proveedor(response)
         )
 
     try:

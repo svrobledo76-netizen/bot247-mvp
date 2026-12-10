@@ -11,6 +11,12 @@ from .config import (
 
 from .event_repository import conectar
 
+from .circuit_breaker import (
+    canal_bloqueado,
+    registrar_bloqueo
+)
+
+
 from .ycloud_client import (
     enviar_mensaje_whatsapp,
     YCloudError
@@ -65,24 +71,40 @@ def registrar_salida(to, body):
 def marcar_sending(mid):
 
     tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+    sender = obtener_configuracion()["number"]
 
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
 
+            if canal_bloqueado(cur, tenant, sender):
+                return None
+
             cur.execute("""
-                UPDATE ycloud_test.mensajes
+                UPDATE ycloud_test.mensajes AS m
                 SET estado = 'sending',
                     fecha_actualizacion = NOW()
-                WHERE id = %s
-                  AND tenant_id = %s
-                  AND direccion = 'outbound'
-                  AND estado = 'pending'
-                RETURNING para, contenido
-            """, (mid, tenant))
+                WHERE m.id = %s
+                  AND m.tenant_id = %s
+                  AND m.direccion = 'outbound'
+                  AND m.estado = 'pending'
+                  AND m.de = %s
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM ycloud_test.channel_blocks b
+                      WHERE b.tenant_id = m.tenant_id
+                        AND b.phone_number = m.de
+                        AND b.status = 'OPEN'
+                  )
+                RETURNING m.para, m.contenido
+            """, (mid, tenant, sender))
 
             row = cur.fetchone()
 
             if row is None:
+
+                if canal_bloqueado(cur, tenant, sender):
+                    return None
+
                 raise RuntimeError("Envio no disponible")
 
             return row[0], row[1]["body"]
@@ -117,30 +139,90 @@ def finalizar_salida(mid, estado,
                 raise RuntimeError("Estado de envio invalido")
 
 
+def finalizar_error_proveedor(mid, exc):
+
+    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+
+    estado = (
+        "failed"
+        if exc.estado == "rejected"
+        else "uncertain"
+    )
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+
+            cur.execute("""
+                UPDATE ycloud_test.mensajes
+                SET estado = %s,
+                    provider_error_code = %s,
+                    provider_request_id = %s,
+                    provider_http_status = %s,
+                    provider_fbtrace_id = %s,
+                    provider_api_code = %s,
+                    fecha_actualizacion = NOW()
+                WHERE id = %s
+                  AND tenant_id = %s
+                  AND direccion = 'outbound'
+                  AND estado = 'sending'
+                RETURNING de
+            """, (
+                estado,
+                exc.provider_error_code,
+                exc.provider_request_id,
+                exc.http_status,
+                exc.provider_fbtrace_id,
+                exc.provider_api_code,
+                mid,
+                tenant
+            ))
+
+            row = cur.fetchone()
+
+            if row is None:
+                raise RuntimeError(
+                    "Estado de envio invalido"
+                )
+
+            registrar_bloqueo(
+                cur,
+                tenant,
+                row[0],
+                exc.provider_error_code,
+                exc.provider_request_id
+            )
+
+    return estado
+
+
 async def enviar_registrado(mid):
 
     from starlette.concurrency import run_in_threadpool
 
-    to, body = await run_in_threadpool(
+    reserva = await run_in_threadpool(
         marcar_sending, mid
     )
+
+    if reserva is None:
+        return None
+
+    to, body = reserva
 
     try:
         result = await enviar_mensaje_whatsapp(to, body)
 
     except YCloudError as exc:
 
-        estado = (
-            "failed"
-            if exc.estado == "rejected"
-            else "uncertain"
+        estado = await run_in_threadpool(
+            finalizar_error_proveedor,
+            mid,
+            exc
         )
 
-        await run_in_threadpool(
-            finalizar_salida, mid, estado
-        )
-
-        return {"id": mid, "estado": estado}
+        return {
+            "id": mid,
+            "estado": estado
+        }
 
     except ValueError:
 

@@ -3,6 +3,7 @@ from contextlib import closing
 from starlette.concurrency import run_in_threadpool
 
 from .event_repository import conectar
+from .circuit_breaker import canal_bloqueado
 from .ai_activation import configuracion_ia
 from .ai_processor import PREGUNTAS_DEMO
 from .message_service import enviar_registrado
@@ -11,6 +12,13 @@ from .message_service import enviar_registrado
 def seleccionar_respuesta_ia(
     cur, config, mensaje_id=None
 ):
+
+    if canal_bloqueado(
+        cur,
+        config["tenant_id"],
+        config["negocio"]
+    ):
+        return None
 
     cur.execute("""
         SELECT s.id, m.contenido->>'body'

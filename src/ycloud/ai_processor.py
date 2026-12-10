@@ -2,6 +2,7 @@ from contextlib import closing
 from uuid import UUID
 
 from .event_repository import conectar
+from .circuit_breaker import canal_bloqueado
 from .ai_memory import obtener_historial
 from .ai_context import contextualizar_pregunta
 from .config import numero_valido
@@ -73,6 +74,11 @@ def procesar_generacion(
             pregunta = row[0].strip()
 
             if pregunta.casefold() not in PREGUNTAS_DEMO:
+                return None
+
+            if canal_bloqueado(
+                cur, tenant_id, numero_negocio
+            ):
                 return None
 
             job = reservar_generacion(
