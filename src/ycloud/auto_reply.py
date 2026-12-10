@@ -3,7 +3,7 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from psycopg2.extras import Json
-from .circuit_breaker import canal_bloqueado
+from .circuit_breaker import canal_bloqueado, entrada_admitida
 from .config import obtener_configuracion, numero_valido
 
 
@@ -68,6 +68,9 @@ def encolar_respuesta(cur, inbound_id):
         raise ValueError("Emisor invalido")
 
     if canal_bloqueado(cur, tenant, sender):
+        return None
+
+    if not entrada_admitida(cur, tenant, sender, inbound_id):
         return None
 
     desde = fecha_activacion()
