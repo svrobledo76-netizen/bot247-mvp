@@ -1,3 +1,4 @@
+import asyncio
 import os
 from uuid import UUID
 from contextlib import closing
@@ -76,7 +77,29 @@ def marcar_sending(mid):
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
 
+            # Serialize reservations across PostgreSQL connections. The
+            # transaction lock is released on commit; the durable sending
+            # state then prevents another reservation until finalization.
+            cur.execute("""
+                SELECT pg_try_advisory_xact_lock(
+                    hashtextextended(%s, 0)
+                )
+            """, ('ycloud:send:' + tenant + ':' + sender,))
+            if not cur.fetchone()[0]:
+                return None
+
             if canal_bloqueado(cur, tenant, sender):
+                return None
+
+            cur.execute("""
+                SELECT EXISTS (
+                    SELECT 1 FROM ycloud_test.mensajes
+                    WHERE tenant_id = %s AND de = %s
+                      AND direccion = 'outbound'
+                      AND estado = 'sending'
+                )
+            """, (tenant, sender))
+            if cur.fetchone()[0]:
                 return None
 
             cur.execute("""
@@ -209,7 +232,10 @@ async def enviar_registrado(mid):
     to, body = reserva
 
     try:
-        result = await enviar_mensaje_whatsapp(to, body)
+        # Bound the complete request well below the five-minute recovery limit.
+        result = await asyncio.wait_for(
+            enviar_mensaje_whatsapp(to, body), timeout=60
+        )
 
     except YCloudError as exc:
 
