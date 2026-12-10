@@ -51,6 +51,11 @@ def seleccionar_respuesta(cur):
           AND entrada.timestamp <= NOW()
           AND entrada.timestamp >
               NOW() - INTERVAL '24 hours'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM ycloud_test.generaciones g
+            WHERE g.mensaje_entrada_id = entrada.id
+        )
         ORDER BY salida.timestamp
         LIMIT 1
     """, (

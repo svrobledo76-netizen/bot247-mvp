@@ -9,6 +9,7 @@ from psycopg2.extras import Json
 from .config import numero_valido
 from .event_repository import conectar
 from .auto_reply import encolar_respuesta
+from .ai_activation import encolar_inteligente
 from .message_status import procesar_saliente
 
 logger = logging.getLogger("conecta.ycloud")
@@ -105,7 +106,16 @@ def procesar_entrante(cur, evento):
     row = cur.fetchone()
 
     if row is not None:
-        encolar_respuesta(cur, str(row[0]))
+        mensaje_id = str(row[0])
+
+        respuesta_fija = encolar_respuesta(
+            cur, mensaje_id
+        )
+
+        if respuesta_fija is None:
+            encolar_inteligente(
+                cur, mensaje_id
+            )
 
     return "processed"
 

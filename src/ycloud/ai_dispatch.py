@@ -1,0 +1,107 @@
+from contextlib import closing
+
+from starlette.concurrency import run_in_threadpool
+
+from .event_repository import conectar
+from .ai_activation import configuracion_ia
+from .ai_processor import PREGUNTAS_DEMO
+from .message_service import enviar_registrado
+
+
+def seleccionar_respuesta_ia(
+    cur, config, mensaje_id=None
+):
+
+    cur.execute("""
+        SELECT s.id, m.contenido->>'body'
+        FROM ycloud_test.generaciones g
+        JOIN ycloud_test.mensajes m
+          ON m.id = g.mensaje_entrada_id
+         AND m.tenant_id = g.tenant_id
+        JOIN ycloud_test.mensajes s
+          ON s.respuesta_a = m.id
+         AND s.tenant_id = m.tenant_id
+        WHERE g.tenant_id = %s
+          AND g.estado = 'completed'
+          AND m.direccion = 'inbound'
+          AND m.estado = 'received'
+          AND m.tipo = 'text'
+          AND m.de = %s
+          AND m.para = %s
+          AND m.timestamp >= %s
+          AND m.timestamp <= NOW()
+          AND m.timestamp >
+              NOW() - INTERVAL '24 hours'
+          AND s.direccion = 'outbound'
+          AND s.estado = 'pending'
+          AND s.tipo = 'text'
+          AND s.de = m.para
+          AND s.para = m.de
+          AND (
+              %s::uuid IS NULL
+              OR m.id = %s::uuid
+          )
+        ORDER BY m.timestamp, m.id
+    """, (
+        config["tenant_id"],
+        config["cliente"],
+        config["negocio"],
+        config["desde"],
+        mensaje_id,
+        mensaje_id
+    ))
+
+    for salida_id, pregunta in cur.fetchall():
+
+        if (
+            isinstance(pregunta, str)
+            and pregunta.strip().casefold()
+                in PREGUNTAS_DEMO
+        ):
+            return str(salida_id)
+
+    return None
+
+
+def buscar_respuesta_ia(config, mensaje_id=None):
+
+    with closing(conectar()) as conn:
+        with conn.cursor() as cur:
+
+            return seleccionar_respuesta_ia(
+                cur, config, mensaje_id
+            )
+
+
+async def despachar_respuesta_ia(mensaje_id=None):
+
+    config = configuracion_ia()
+
+    if config is None:
+        return None
+
+    salida_id = await run_in_threadpool(
+        buscar_respuesta_ia,
+        config,
+        mensaje_id
+    )
+
+    if salida_id is None:
+        return None
+
+    if configuracion_ia() != config:
+        return None
+
+    confirmado = await run_in_threadpool(
+        buscar_respuesta_ia,
+        config,
+        mensaje_id
+    )
+
+    if confirmado != salida_id:
+        return None
+
+    if configuracion_ia() != config:
+        return None
+
+    return await enviar_registrado(salida_id)

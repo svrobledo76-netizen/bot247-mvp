@@ -1,0 +1,111 @@
+import os
+
+from uuid import UUID
+from datetime import datetime
+
+from .config import (
+    obtener_configuracion,
+    numero_valido
+)
+
+from .ai_queue import encolar_generacion
+from .ai_processor import PREGUNTAS_DEMO
+
+
+TENANT_DEMO = "4899db16-edfa-476b-bf7e-270f58ca4cf9"
+
+
+def inteligencia_activa():
+
+    return (
+        os.getenv(
+            "YCLOUD_AI_ENABLED", "false"
+        ).lower() == "true"
+    )
+
+
+def configuracion_ia():
+
+    if not inteligencia_activa():
+        return None
+
+    try:
+
+        config = obtener_configuracion()
+
+        tenant = str(UUID(
+            os.environ["YCLOUD_TENANT_ID"]
+        ))
+
+        cliente = config["test_recipient"]
+        negocio = config["number"]
+
+        desde = datetime.fromisoformat(
+            os.environ["YCLOUD_AI_SINCE"]
+            .replace("Z", "+00:00")
+        )
+
+        if (
+            tenant != TENANT_DEMO
+            or not numero_valido(cliente)
+            or not numero_valido(negocio)
+            or cliente == negocio
+            or desde.tzinfo is None
+        ):
+            return None
+
+        return {
+            "tenant_id": tenant,
+            "cliente": cliente,
+            "negocio": negocio,
+            "desde": desde
+        }
+
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def encolar_inteligente(cur, mensaje_id):
+
+    config = configuracion_ia()
+
+    if config is None:
+        return None
+
+    mensaje_id = str(UUID(str(mensaje_id)))
+
+    cur.execute("""
+        SELECT contenido->>'body'
+        FROM ycloud_test.mensajes
+        WHERE id = %s
+          AND tenant_id = %s
+          AND direccion = 'inbound'
+          AND estado = 'received'
+          AND tipo = 'text'
+          AND de = %s
+          AND para = %s
+          AND timestamp >= %s
+          AND timestamp <= NOW()
+          AND timestamp >
+              NOW() - INTERVAL '24 hours'
+    """, (
+        mensaje_id,
+        config["tenant_id"],
+        config["cliente"],
+        config["negocio"],
+        config["desde"]
+    ))
+
+    row = cur.fetchone()
+
+    if not row or not isinstance(row[0], str):
+        return None
+
+    if row[0].strip().casefold() not in PREGUNTAS_DEMO:
+        return None
+
+    return encolar_generacion(
+        cur,
+        config["tenant_id"],
+        mensaje_id
+    )

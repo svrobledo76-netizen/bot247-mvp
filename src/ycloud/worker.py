@@ -10,6 +10,10 @@ from starlette.concurrency import run_in_threadpool
 from .event_repository import conectar
 from .event_processor import procesar_siguiente
 from .auto_dispatch import despachar_respuesta
+from .ai_runtime import procesar_siguiente_ia
+from .ai_dispatch import despachar_respuesta_ia
+from .ai_activation import configuracion_ia
+from .ai_queue import recuperar_generaciones
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -71,9 +75,25 @@ def ejecutar_mantenimiento():
             return mantenimiento(cur, tenant)
 
 
+def mantenimiento_ia():
+
+    config = configuracion_ia()
+
+    if config is None:
+        return []
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+
+            return recuperar_generaciones(
+                cur, config["tenant_id"]
+            )
+
+
 async def trabajador():
 
     ultimo_mantenimiento = None
+    ultimo_mantenimiento_ia = None
 
     logger.info("Worker YCloud iniciado")
 
@@ -108,7 +128,37 @@ async def trabajador():
 
                 salida = await despachar_respuesta()
 
-                if resultado is None and salida is None:
+                generacion = None
+                salida_ia = None
+
+                if configuracion_ia() is not None:
+
+                    if (
+                        ultimo_mantenimiento_ia is None
+                        or ahora - ultimo_mantenimiento_ia >= 60
+                    ):
+
+                        await run_in_threadpool(
+                            mantenimiento_ia
+                        )
+
+                        ultimo_mantenimiento_ia = ahora
+
+                    generacion = await run_in_threadpool(
+                        procesar_siguiente_ia
+                    )
+
+                    salida_ia = await despachar_respuesta_ia()
+
+                if all(
+                    item is None
+                    for item in (
+                        resultado,
+                        salida,
+                        generacion,
+                        salida_ia
+                    )
+                ):
                     await asyncio.sleep(2)
 
                 elif resultado == "error":

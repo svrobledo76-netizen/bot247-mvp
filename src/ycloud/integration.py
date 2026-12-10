@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from .config import obtener_configuracion, numero_valido
 from .webhook import router
 from .worker import trabajador
+from .ai_activation import inteligencia_activa, configuracion_ia
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -70,6 +71,9 @@ def instalar_ycloud(app):
 
         return {
             "service": "YCloud",
+            "ai_enabled": inteligencia_activa(),
+            "ai_configured": configuracion_ia() is not None,
+            "gemini_key_configured": bool(os.getenv("GEMINI_API_KEY")),
             "enabled": (
                 os.getenv("YCLOUD_ENABLED", "false")
                 .lower() == "true"

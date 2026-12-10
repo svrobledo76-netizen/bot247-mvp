@@ -1,0 +1,174 @@
+from contextlib import closing
+from uuid import UUID
+
+from .event_repository import conectar
+from .ai_memory import obtener_historial
+from .ai_context import contextualizar_pregunta
+from .config import numero_valido
+
+from .ai_queue import (
+    reservar_generacion,
+    completar_generacion,
+    fallar_generacion
+)
+
+
+PREGUNTAS_DEMO = {
+    "cuanto cuesta una limpieza dental?",
+    "cuanto cuesta una consulta dental?",
+    "que dias y en que horarios atienden?",
+    "cuanto cuesta una cirugia de implantes dentales?",
+    "cuanto cuesta?",
+    "cual es el precio?",
+    "y la consulta?",
+    "y la limpieza?",
+    "me interesa una limpieza dental.",
+    "me interesa una consulta dental."
+}
+
+
+def procesar_generacion(
+    tenant_id,
+    mensaje_id,
+    cliente_autorizado,
+    numero_negocio,
+    responder=None
+):
+
+    tenant_id = str(UUID(str(tenant_id)))
+    mensaje_id = str(UUID(str(mensaje_id)))
+
+    if (
+        not numero_valido(cliente_autorizado)
+        or not numero_valido(numero_negocio)
+        or cliente_autorizado == numero_negocio
+    ):
+        raise ValueError("Numeros invalidos")
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+
+            cur.execute("""
+                SELECT contenido->>'body'
+                FROM ycloud_test.mensajes
+                WHERE id = %s
+                  AND tenant_id = %s
+                  AND direccion = 'inbound'
+                  AND estado = 'received'
+                  AND tipo = 'text'
+                  AND de = %s
+                  AND para = %s
+            """, (
+                mensaje_id,
+                tenant_id,
+                cliente_autorizado,
+                numero_negocio
+            ))
+
+            row = cur.fetchone()
+
+            if not row or not isinstance(row[0], str):
+                return None
+
+            pregunta = row[0].strip()
+
+            if pregunta.casefold() not in PREGUNTAS_DEMO:
+                return None
+
+            job = reservar_generacion(
+                cur, tenant_id, mensaje_id
+            )
+
+            if job is None:
+                return None
+
+    # La transaccion anterior ya termino.
+    # No mantenemos abierta la conexion durante Gemini.
+
+    try:
+
+        if responder is None:
+            from query import answer_by_tenant_id
+            responder = answer_by_tenant_id
+
+        historial = obtener_historial(
+            tenant_id,
+            mensaje_id,
+            cliente_autorizado,
+            numero_negocio
+        )
+
+        historial_seguro = []
+
+        for item in historial:
+            texto = item["content"].strip()
+
+            if (
+                item["role"] == "user"
+                and texto.casefold() in PREGUNTAS_DEMO
+            ):
+                historial_seguro.append({
+                    "role": "user",
+                    "content": texto
+                })
+
+        pregunta_contextualizada = contextualizar_pregunta(
+            pregunta,
+            historial_seguro
+        )
+
+        resultado = responder(
+            tenant_id,
+            pregunta_contextualizada,
+            history=[]
+        )
+
+        if not isinstance(resultado, dict):
+            raise ValueError("Resultado invalido")
+
+        respuesta = resultado.get("answer")
+
+        if (
+            not isinstance(respuesta, str)
+            or not respuesta.strip()
+            or len(respuesta.strip()) > 4096
+            or not resultado.get("sources")
+        ):
+            raise ValueError("Respuesta invalida")
+
+    except Exception as exc:
+
+        if isinstance(exc, TimeoutError):
+            error = "timeout"
+        elif isinstance(exc, ValueError):
+            error = "invalid_response"
+        else:
+            error = "api_error"
+
+        with closing(conectar()) as conn:
+            with conn, conn.cursor() as cur:
+
+                estado = fallar_generacion(
+                    cur, job, error
+                )
+
+        return {
+            "estado": estado or "lease_lost",
+            "generacion_id": job["id"]
+        }
+
+    with closing(conectar()) as conn:
+        with conn, conn.cursor() as cur:
+
+            salida_id = completar_generacion(
+                cur, job, respuesta
+            )
+
+    return {
+        "estado": (
+            "completed" if salida_id
+            else "lease_lost"
+        ),
+        "generacion_id": job["id"],
+        "salida_id": salida_id
+    }
