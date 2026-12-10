@@ -24,7 +24,10 @@ PREGUNTAS_DEMO = {
     "y la consulta?",
     "y la limpieza?",
     "me interesa una limpieza dental.",
-    "me interesa una consulta dental."
+    "me interesa una consulta dental.",
+    "cuanto tiempo tarda?", "¿cuánto tiempo tarda?", "cuanto dura?",
+    "¿cuánto cuesta?", "¿y la consulta?", "¿y la limpieza?",
+    "y los implantes?", "¿y los implantes?"
 }
 
 
@@ -94,43 +97,53 @@ def procesar_generacion(
     # La transaccion anterior ya termino.
     # No mantenemos abierta la conexion durante Gemini.
 
+    usar_estado = responder is None
+    servicio_contexto = None
     try:
 
         if responder is None:
             from .services import responder_con_catalogo
             responder = responder_con_catalogo
 
-        historial = obtener_historial(
-            tenant_id,
-            mensaje_id,
-            cliente_autorizado,
-            numero_negocio
-        )
+        if usar_estado:
+            from .conversation_state import resolver_conexion
+            resultado, servicio_contexto = resolver_conexion(
+                tenant_id, numero_negocio, cliente_autorizado, mensaje_id, pregunta
+            )
+            if resultado is None:
+                resultado = responder(tenant_id, pregunta, history=[])
+        else:
+            historial = obtener_historial(
+                tenant_id,
+                mensaje_id,
+                cliente_autorizado,
+                numero_negocio
+            )
 
-        historial_seguro = []
+            historial_seguro = []
 
-        for item in historial:
-            texto = item["content"].strip()
+            for item in historial:
+                texto = item["content"].strip()
 
-            if (
-                item["role"] == "user"
-                and texto.casefold() in PREGUNTAS_DEMO
-            ):
-                historial_seguro.append({
-                    "role": "user",
-                    "content": texto
-                })
+                if (
+                    item["role"] == "user"
+                    and texto.casefold() in PREGUNTAS_DEMO
+                ):
+                    historial_seguro.append({
+                        "role": "user",
+                        "content": texto
+                    })
 
-        pregunta_contextualizada = contextualizar_pregunta(
-            pregunta,
-            historial_seguro
-        )
+            pregunta_contextualizada = contextualizar_pregunta(
+                pregunta,
+                historial_seguro
+            )
 
-        resultado = responder(
-            tenant_id,
-            pregunta_contextualizada,
-            history=[]
-        )
+            resultado = responder(
+                tenant_id,
+                pregunta_contextualizada,
+                history=[]
+            )
 
         if not isinstance(resultado, dict):
             raise ValueError("Resultado invalido")
@@ -169,9 +182,15 @@ def procesar_generacion(
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
 
+            if usar_estado and not entrada_admitida(cur, tenant_id, numero_negocio, mensaje_id):
+                return {"estado": "lease_lost", "generacion_id": job["id"]}
             salida_id = completar_generacion(
                 cur, job, respuesta
             )
+            if usar_estado and salida_id:
+                from .conversation_state import guardar_contexto
+                guardar_contexto(cur, tenant_id, numero_negocio, cliente_autorizado,
+                                 mensaje_id, servicio_contexto)
 
     return {
         "estado": (
