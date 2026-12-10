@@ -97,8 +97,8 @@ def procesar_generacion(
     try:
 
         if responder is None:
-            from query import answer_by_tenant_id
-            responder = answer_by_tenant_id
+            from .services import responder_con_catalogo
+            responder = responder_con_catalogo
 
         historial = obtener_historial(
             tenant_id,
