@@ -238,7 +238,7 @@ def get_availability(tenant_id, date_str):
 
 
 import uuid
-from psycopg2.errors import ExclusionViolation
+from psycopg2.errors import ExclusionViolation, UniqueViolation
 
 
 def update_appointment(
@@ -277,8 +277,22 @@ def book_appointment(
     end_time,
     customer_name,
     service_name,
-    source_message_id=None
+    source_message_id=None,
+    proposal_sid=None
 ):
+
+    if source_message_id is not None:
+        source_message_id = str(uuid.UUID(str(source_message_id)))
+
+        existing = find_appointment_by_message(
+            tenant_id, source_message_id
+        )
+
+        if existing:
+            return existing
+
+        if not proposal_sid:
+            raise ValueError("Propuesta requerida")
 
     data = get_connection(tenant_id)
 
@@ -322,6 +336,42 @@ def book_appointment(
 
     try:
         with conn.cursor() as cur:
+
+            if source_message_id is not None:
+                from booking_store import session_digest
+
+                cur.execute("""
+                    DELETE FROM pending_proposals p
+                    USING demo_sessions s
+                    WHERE p.session_hash = %s
+                      AND p.tenant_id = %s
+                      AND p.start_time = %s
+                      AND p.end_time = %s
+                      AND p.service = %s
+                      AND p.expires_at > NOW()
+                      AND s.session_hash = p.session_hash
+                      AND s.tenant_id = p.tenant_id
+                      AND s.expires_at > NOW()
+                    RETURNING p.session_hash
+                """, (
+                    session_digest(proposal_sid),
+                    tenant_id,
+                    start,
+                    end,
+                    service_name
+                ))
+
+                if cur.fetchone() is None:
+                    conn.rollback()
+
+                    existing = find_appointment_by_message(
+                        tenant_id, source_message_id
+                    )
+
+                    return existing or {
+                        "status": "unavailable"
+                    }
+
             cur.execute(
                 """
                 INSERT INTO appointments (
@@ -354,8 +404,16 @@ def book_appointment(
 
         conn.commit()
 
-    except ExclusionViolation:
+    except (ExclusionViolation, UniqueViolation):
         conn.rollback()
+
+        existing = find_appointment_by_message(
+            tenant_id, source_message_id
+        )
+
+        if existing:
+            return existing
+
         return {"status": "unavailable"}
 
     finally:
@@ -495,7 +553,7 @@ def reconcile_appointment(tenant_id, appointment_id):
 
     status, event_id, start, end = row
 
-    if status != "uncertain":
+    if status not in {"pending", "uncertain"}:
         return {"status": status}
 
     if not event_id:
@@ -546,7 +604,7 @@ def reconcile_appointment(tenant_id, appointment_id):
                     updated_at = NOW()
                 WHERE id = %s
                   AND tenant_id = %s
-                  AND status = 'uncertain'
+                  AND status IN ('pending', 'uncertain')
                   AND google_event_id = %s
                   AND start_time = %s
                   AND end_time = %s

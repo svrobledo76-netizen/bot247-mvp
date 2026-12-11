@@ -139,6 +139,38 @@ def handle_booking(
     source_message_id=None
 ):
 
+    if source_message_id is not None:
+        from calendar_manager import (
+            find_appointment_by_message,
+            reconcile_appointment
+        )
+
+        existing = find_appointment_by_message(
+            tenant_id, source_message_id
+        )
+
+        if existing:
+            if existing["status"] in {"pending", "uncertain"}:
+                reconcile_appointment(
+                    tenant_id, existing["appointment_id"]
+                )
+                existing = find_appointment_by_message(
+                    tenant_id, source_message_id
+                )
+
+            if existing and existing["status"] == "confirmed":
+                return (
+                    "Cita confirmada de prueba.\n"
+                    + existing["service"] + ".\n"
+                    + format_slot(existing)
+                    + "."
+                )
+
+            return (
+                "No puedo confirmar el resultado de la cita. "
+                "Consulta con recepcion antes de reintentar."
+            )
+
     text = normalize(mensaje)
 
     pending = booking_store.get_proposal(sid, tenant_id)
@@ -163,9 +195,12 @@ def handle_booking(
                 "\u00bfQu\u00e9 horario deseas consultar?"
             )
 
-        selected = booking_store.consume_proposal(
-            sid, tenant_id
-        )
+        if source_message_id is not None:
+            selected = pending
+        else:
+            selected = booking_store.consume_proposal(
+                sid, tenant_id
+            )
 
         if not selected:
             return (
@@ -180,7 +215,11 @@ def handle_booking(
                 selected["end"],
                 "Paciente ficticio",
                 selected["service"],
-                source_message_id=source_message_id
+                source_message_id=source_message_id,
+                proposal_sid=(
+                    sid if source_message_id is not None
+                    else None
+                )
             )
 
         except Exception:
