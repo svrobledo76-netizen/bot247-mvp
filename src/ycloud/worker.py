@@ -12,7 +12,10 @@ from .event_processor import procesar_siguiente
 from .auto_dispatch import despachar_respuesta
 from .ai_runtime import procesar_siguiente_ia
 from .ai_dispatch import despachar_respuesta_ia
-from .ai_activation import configuracion_ia
+from .ai_activation import (
+    configuracion_ia,
+    configuracion_individual
+)
 from .ai_queue import recuperar_generaciones
 from .appointment_recovery import (
     recuperacion_activa,
@@ -43,13 +46,36 @@ def recuperar_envios(cur, tenant):
     return cur.rowcount
 
 
-def ejecutar_recuperacion():
+def tenants_recuperacion(cur):
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() != "true":
+        return [str(UUID(os.environ["YCLOUD_TENANT_ID"]))]
+
+    cur.execute("""
+        SELECT tenant_id
+        FROM ycloud_test.mensajes
+        WHERE estado = 'sending'
+          AND direccion = 'outbound'
+        UNION
+        SELECT tenant_id
+        FROM ycloud_test.generaciones
+        WHERE estado = 'processing'
+    """)
+
+    return [str(row[0]) for row in cur.fetchall()]
+
+
+def ejecutar_recuperacion():
 
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
-            return recuperar_envios(cur, tenant)
+
+            return sum(
+                recuperar_envios(cur, tenant)
+                for tenant in tenants_recuperacion(cur)
+            )
 
 
 def mantenimiento(cur, tenant):
@@ -87,14 +113,65 @@ def mantenimiento(cur, tenant):
 
 def ejecutar_mantenimiento():
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
-
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
+
+            if os.getenv(
+                "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+            ).lower() == "true":
+
+                tenants = tenants_recuperacion(cur)
+
+                recuperados = sum(
+                    recuperar_envios(cur, tenant)
+                    for tenant in tenants
+                )
+
+                cur.execute("""
+                    UPDATE ycloud_test.webhook_events
+                    SET estado = 'failed',
+                        ultimo_error = 'RetentionExpired',
+                        procesado_en = NOW()
+                    WHERE estado IN ('pending', 'processing')
+                      AND recibido_en <
+                          NOW() - INTERVAL '1 day' * %s
+                """, (RETENTION_DAYS,))
+
+                cur.execute("""
+                    UPDATE ycloud_test.webhook_events
+                    SET payload = NULL
+                    WHERE payload IS NOT NULL
+                      AND recibido_en <
+                          NOW() - INTERVAL '1 day' * %s
+                      AND estado IN (
+                          'processed', 'failed', 'ignored'
+                      )
+                """, (RETENTION_DAYS,))
+
+                return recuperados, cur.rowcount
+
+            tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+
             return mantenimiento(cur, tenant)
 
 
 def mantenimiento_ia():
+
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() == "true":
+
+        recuperados = []
+
+        with closing(conectar()) as conn:
+            with conn, conn.cursor() as cur:
+
+                for tenant in tenants_recuperacion(cur):
+                    recuperados.extend(
+                        recuperar_generaciones(cur, tenant)
+                    )
+
+        return recuperados
 
     config = configuracion_ia()
 
@@ -126,6 +203,56 @@ async def trabajador_recuperacion_citas():
             )
 
         await asyncio.sleep(RECOVERY_INTERVAL)
+
+
+def configuraciones_pendientes():
+
+    configuraciones = []
+
+    with closing(conectar()) as conn:
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                SELECT DISTINCT
+                    m.tenant_id, m.para, m.de
+                FROM ycloud_test.generaciones g
+                JOIN ycloud_test.mensajes m
+                  ON m.id = g.mensaje_entrada_id
+                 AND m.tenant_id = g.tenant_id
+                WHERE m.direccion = 'inbound'
+                  AND m.estado = 'received'
+                  AND m.timestamp >
+                      NOW() - INTERVAL '24 hours'
+                  AND m.timestamp <= NOW()
+                  AND (
+                      g.estado = 'pending'
+                      OR (
+                          g.estado = 'completed'
+                          AND EXISTS (
+                              SELECT 1
+                              FROM ycloud_test.mensajes s
+                              WHERE s.respuesta_a = m.id
+                                AND s.tenant_id = m.tenant_id
+                                AND s.estado = 'pending'
+                                AND s.direccion = 'outbound'
+                          )
+                      )
+                  )
+                ORDER BY m.tenant_id, m.para, m.de
+            """)
+
+            filas = cur.fetchall()
+
+            for tenant, negocio, cliente in filas:
+
+                config = configuracion_individual(
+                    cur, tenant, negocio, cliente
+                )
+
+                if config is not None:
+                    configuraciones.append(config)
+
+    return configuraciones
 
 
 async def trabajador():
@@ -194,12 +321,59 @@ async def trabajador():
                         (time.perf_counter() - inicio) * 1000
                     )
 
-                salida = await despachar_respuesta()
+                salida = None
+
+                if os.getenv(
+                    "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+                ).lower() != "true":
+                    salida = await despachar_respuesta()
 
                 generacion = None
                 salida_ia = None
 
-                if configuracion_ia() is not None:
+                multicliente = (
+                    os.getenv(
+                        "YCLOUD_TENANT_ROUTING_ENABLED",
+                        "false"
+                    ).lower() == "true"
+                )
+
+                if multicliente:
+
+                    if (
+                        ultimo_mantenimiento_ia is None
+                        or ahora - ultimo_mantenimiento_ia >= 60
+                    ):
+                        await run_in_threadpool(
+                            mantenimiento_ia
+                        )
+
+                        ultimo_mantenimiento_ia = ahora
+
+                    configuraciones = await run_in_threadpool(
+                        configuraciones_pendientes
+                    )
+
+                    for config in configuraciones:
+
+                        g = await run_in_threadpool(
+                            procesar_siguiente_ia,
+                            config_individual=config
+                        )
+
+                        r = await despachar_respuesta_ia(
+                            config_individual=config
+                        )
+
+                        if g is not None:
+                            generacion = g
+
+                        if r is not None:
+                            salida_ia = r
+
+                        await asyncio.sleep(0)
+
+                elif configuracion_ia() is not None:
 
                     if (
                         ultimo_mantenimiento_ia is None

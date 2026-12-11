@@ -1,3 +1,4 @@
+import os
 from .booking_config import mensaje_admitido, reservas_activas
 from contextlib import closing
 from uuid import UUID
@@ -75,9 +76,37 @@ def procesar_generacion(
             if not row or not isinstance(row[0], str):
                 return None
 
+            multicliente = (
+                os.getenv(
+                    "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+                ).lower() == "true"
+            )
+
+            permite_reservas = reservas_activas()
+
+            if multicliente:
+                from .tenant_router import resolver_tenant
+
+                negocio = resolver_tenant(cur, numero_negocio)
+
+                if (
+                    negocio is None
+                    or negocio["tenant_id"] != tenant_id
+                    or not negocio["ai_enabled"]
+                ):
+                    return None
+
+                permite_reservas = (
+                    permite_reservas
+                    and negocio["booking_enabled"]
+                )
+
             pregunta = row[0].strip()
 
-            if not mensaje_admitido(pregunta, PREGUNTAS_DEMO):
+            if not mensaje_admitido(
+                pregunta, PREGUNTAS_DEMO,
+                multicliente=multicliente
+            ):
                 return None
 
             if canal_bloqueado(
@@ -102,7 +131,7 @@ def procesar_generacion(
                 tipo, _ = interpretar(pregunta)
                 ruta_directa = tipo is not None
 
-                if ruta_directa and reservas_activas():
+                if ruta_directa and permite_reservas:
                     from booking_store import session_digest
                     from .ai_context import normalizar
 
@@ -171,7 +200,7 @@ def procesar_generacion(
 
             resultado = None
 
-            if reservas_activas():
+            if permite_reservas:
                 from .booking_adapter import responder_reserva
 
                 resultado = responder_reserva(

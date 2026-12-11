@@ -1,8 +1,12 @@
+import os
 from .booking_config import mensaje_admitido
 from contextlib import closing
 
 from .event_repository import conectar
-from .ai_activation import configuracion_ia
+from .ai_activation import (
+    configuracion_ia,
+    configuracion_individual
+)
 from .ai_processor import (
     procesar_generacion,
     PREGUNTAS_DEMO
@@ -72,7 +76,12 @@ def buscar_generacion_pendiente(cur, config, mensaje_id=None):
 
         if (
             isinstance(body, str)
-            and mensaje_admitido(body, PREGUNTAS_DEMO)
+            and mensaje_admitido(
+                body, PREGUNTAS_DEMO,
+                multicliente=os.getenv(
+                    "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+                ).lower() == "true"
+            )
         ):
             return str(mid)
 
@@ -81,10 +90,16 @@ def buscar_generacion_pendiente(cur, config, mensaje_id=None):
 
 def procesar_siguiente_ia(
     mensaje_id=None,
-    responder=None
+    responder=None,
+    *,
+    config_individual=None
 ):
 
-    config = configuracion_ia()
+    config = (
+        configuracion_ia()
+        if config_individual is None
+        else config_individual
+    )
 
     if config is None:
         return None
@@ -99,7 +114,11 @@ def procesar_siguiente_ia(
     if mid is None:
         return None
 
-    if configuracion_ia() != config:
+    if config_individual is not None:
+        if not validar_configuracion(config):
+            return None
+
+    elif configuracion_ia() != config:
         return None
 
     return procesar_generacion(
@@ -109,3 +128,15 @@ def procesar_siguiente_ia(
         config["negocio"],
         responder=responder
     )
+
+
+def validar_configuracion(config):
+
+    with closing(conectar()) as conn:
+        with conn.cursor() as cur:
+            return configuracion_individual(
+                cur,
+                config["tenant_id"],
+                config["negocio"],
+                config["cliente"]
+            ) == config

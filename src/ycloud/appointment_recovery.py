@@ -51,6 +51,27 @@ def buscar_citas(tenant_id):
             return citas
 
 
+def negocios_con_citas_pendientes():
+
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() != "true":
+        return [str(UUID(os.environ["YCLOUD_TENANT_ID"]))]
+
+    with closing(conectar()) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT DISTINCT a.tenant_id
+                FROM public.appointments a
+                WHERE a.status IN ('pending', 'uncertain')
+                  AND a.updated_at <
+                      NOW() - INTERVAL '15 minutes'
+                ORDER BY a.tenant_id
+            """)
+
+            return [str(row[0]) for row in cur.fetchall()]
+
+
 def recuperar_citas():
     resumen = {
         "detected": 0,
@@ -64,30 +85,31 @@ def recuperar_citas():
 
     from calendar_manager import reconcile_appointment
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
-    citas = buscar_citas(tenant)
+    for tenant in negocios_con_citas_pendientes():
 
-    resumen["detected"] = len(citas)
+        citas = buscar_citas(tenant)
 
-    for appointment_id in citas:
-        try:
-            resultado = reconcile_appointment(
-                tenant, appointment_id
-            )
+        resumen["detected"] += len(citas)
 
-            if resultado.get("status") == "confirmed":
-                resumen["confirmed"] += 1
-            else:
-                resumen["review"] += 1
+        for appointment_id in citas:
+            try:
+                resultado = reconcile_appointment(
+                    tenant, appointment_id
+                )
 
-        except Exception as exc:
-            resumen["errors"] += 1
-            logger.warning(
-                "Appointment recovery error: %s",
-                type(exc).__name__
-            )
+                if resultado.get("status") == "confirmed":
+                    resumen["confirmed"] += 1
+                else:
+                    resumen["review"] += 1
 
-    if citas:
+            except Exception as exc:
+                resumen["errors"] += 1
+                logger.warning(
+                    "Appointment recovery error: %s",
+                    type(exc).__name__
+                )
+
+    if resumen["detected"]:
         logger.info(
             "APPOINTMENT_RECOVERY detected=%s confirmed=%s review=%s errors=%s",
             resumen["detected"],

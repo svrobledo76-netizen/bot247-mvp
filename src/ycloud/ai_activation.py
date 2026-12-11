@@ -77,7 +77,30 @@ def configuracion_ia():
 
 def encolar_inteligente(cur, mensaje_id):
 
-    config = configuracion_ia()
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() == "true":
+
+        cur.execute("""
+            SELECT tenant_id, para, de
+            FROM ycloud_test.mensajes
+            WHERE id = %s
+              AND direccion = 'inbound'
+              AND estado = 'received'
+              AND tipo = 'text'
+        """, (mensaje_id,))
+
+        row = cur.fetchone()
+
+        if row is None:
+            return None
+
+        config = configuracion_individual(
+            cur, row[0], row[1], row[2]
+        )
+
+    else:
+        config = configuracion_ia()
 
     if config is None:
         return None
@@ -133,7 +156,12 @@ def encolar_inteligente(cur, mensaje_id):
     if not row or not isinstance(row[0], str):
         return None
 
-    if not mensaje_admitido(row[0], PREGUNTAS_DEMO):
+    if not mensaje_admitido(
+        row[0], PREGUNTAS_DEMO,
+        multicliente=os.getenv(
+            "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+        ).lower() == "true"
+    ):
         return None
 
     return encolar_generacion(
@@ -141,3 +169,51 @@ def encolar_inteligente(cur, mensaje_id):
         config["tenant_id"],
         mensaje_id
     )
+
+
+def configuracion_individual(cur, tenant_id, negocio, cliente):
+
+    if not inteligencia_activa():
+        return None
+
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() != "true":
+        return None
+
+    try:
+        tenant_id = str(UUID(str(tenant_id)))
+
+        if (
+            not numero_valido(cliente)
+            or not numero_valido(negocio)
+            or cliente == negocio
+        ):
+            return None
+
+        datos = resolver_tenant(cur, negocio)
+
+        if (
+            datos is None
+            or datos["tenant_id"] != tenant_id
+            or not datos["ai_enabled"]
+        ):
+            return None
+
+        desde = datetime.fromisoformat(
+            os.environ["YCLOUD_AI_SINCE"]
+            .replace("Z", "+00:00")
+        )
+
+        if desde.tzinfo is None:
+            return None
+
+        return {
+            "tenant_id": tenant_id,
+            "cliente": cliente,
+            "negocio": negocio,
+            "desde": desde
+        }
+
+    except (ValueError, KeyError, TypeError):
+        return None

@@ -9,7 +9,9 @@ def reservas_activas():
     )
 
 
-def mensaje_admitido(texto, preguntas_demo):
+def mensaje_admitido(
+    texto, preguntas_demo, *, multicliente=False
+):
     if not isinstance(texto, str):
         return False
 
@@ -19,6 +21,6 @@ def mensaje_admitido(texto, preguntas_demo):
         return False
 
     return (
-        texto.casefold() in preguntas_demo
+        multicliente or texto.casefold() in preguntas_demo
         or reservas_activas()
     )

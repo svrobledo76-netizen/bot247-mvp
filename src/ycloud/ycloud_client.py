@@ -92,7 +92,9 @@ def extraer_error_proveedor(response):
     return resultado
 
 
-async def enviar_mensaje_whatsapp(to, body):
+async def enviar_mensaje_whatsapp(
+    to, body, *, sender=None, tenant_id=None
+):
     config = obtener_configuracion()
 
     if not numero_valido(to):
@@ -104,7 +106,38 @@ async def enviar_mensaje_whatsapp(to, body):
     if not body.strip() or len(body) > 4096:
         raise ValueError("Longitud de mensaje invalida")
 
-    sender = config["number"]
+    if sender is None:
+        if tenant_id is not None:
+            raise ValueError("Emisor requerido")
+
+        sender = config["number"]
+
+    else:
+        import os
+        from uuid import UUID
+        from starlette.concurrency import run_in_threadpool
+        from .tenant_router import obtener_tenant
+
+        if os.getenv(
+            "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+        ).lower() != "true":
+            raise ValueError("Enrutamiento desactivado")
+
+        if tenant_id is None:
+            raise ValueError("Tenant requerido")
+
+        tenant_id = str(UUID(str(tenant_id)))
+
+        negocio = await run_in_threadpool(
+            obtener_tenant, sender
+        )
+
+        if (
+            negocio is None
+            or negocio["tenant_id"] != tenant_id
+            or not negocio["ai_enabled"]
+        ):
+            raise ValueError("Emisor no autorizado")
 
     if not numero_valido(sender):
         raise ValueError("Numero emisor invalido")
@@ -130,7 +163,63 @@ async def enviar_mensaje_whatsapp(to, body):
     # Durante las pruebas reales solo se permite
     # un destinatario previamente autorizado.
     if to != config["test_recipient"]:
-        raise ValueError("Destinatario no autorizado")
+
+        import os
+
+        if (
+            tenant_id is None
+            or os.getenv(
+                "YCLOUD_COMMERCIAL_ENABLED", "false"
+            ).lower() != "true"
+        ):
+            raise ValueError("Destinatario no autorizado")
+
+        from contextlib import closing
+        from .event_repository import conectar
+        from .circuit_breaker import canal_bloqueado
+        from .tenant_router import resolver_tenant
+        from starlette.concurrency import run_in_threadpool
+
+        def destinatario_autorizado():
+
+            with closing(conectar()) as conn:
+                with conn.cursor() as cur:
+
+                    negocio = resolver_tenant(cur, sender)
+
+                    if (
+                        negocio is None
+                        or negocio["tenant_id"] != tenant_id
+                        or not negocio["ai_enabled"]
+                    ):
+                        return False
+
+                    if canal_bloqueado(cur, tenant_id, sender):
+                        return False
+
+                    cur.execute("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM ycloud_test.mensajes
+                            WHERE tenant_id = %s
+                              AND direccion = 'inbound'
+                              AND estado = 'received'
+                              AND de = %s
+                              AND para = %s
+                              AND timestamp >
+                                  NOW() - INTERVAL '24 hours'
+                              AND timestamp <= NOW()
+                        )
+                    """, (tenant_id, to, sender))
+
+                    return bool(cur.fetchone()[0])
+
+        autorizado = await run_in_threadpool(
+            destinatario_autorizado
+        )
+
+        if not autorizado:
+            raise ValueError("Destinatario no autorizado")
 
     if not config["api_key"]:
         raise ValueError("API Key no configurada")

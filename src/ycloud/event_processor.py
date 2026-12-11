@@ -48,22 +48,28 @@ def procesar_entrante(cur, evento):
     provider_id = msg.get("id")
     wamid = msg.get("wamid")
 
-    numero_propio = os.environ["MY_WHATSAPP_NUMBER"]
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+    multicliente = (
+        os.getenv(
+            "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+        ).lower() == "true"
+    )
 
-    if recipient != numero_propio:
-        return "ignored"
+    if multicliente:
 
-    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() == "true":
         configuracion = resolver_tenant(cur, recipient)
 
         if configuracion is None:
             return "ignored"
 
-        if configuracion["tenant_id"] != tenant:
-            return "ignored"
-
         tenant = configuracion["tenant_id"]
+
+    else:
+
+        numero_propio = os.environ["MY_WHATSAPP_NUMBER"]
+        tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+
+        if recipient != numero_propio:
+            return "ignored"
 
     if not numero_valido(sender):
         return "ignored"
@@ -120,9 +126,12 @@ def procesar_entrante(cur, evento):
     if row is not None:
         mensaje_id = str(row[0])
 
-        respuesta_fija = encolar_respuesta(
-            cur, mensaje_id
-        )
+        respuesta_fija = None
+
+        if not multicliente:
+            respuesta_fija = encolar_respuesta(
+                cur, mensaje_id
+            )
 
         if respuesta_fija is None:
             encolar_inteligente(

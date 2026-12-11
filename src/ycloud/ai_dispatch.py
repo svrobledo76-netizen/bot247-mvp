@@ -7,7 +7,10 @@ from starlette.concurrency import run_in_threadpool
 from .event_repository import conectar
 from .tenant_router import resolver_tenant
 from .circuit_breaker import canal_bloqueado
-from .ai_activation import configuracion_ia
+from .ai_activation import (
+    configuracion_ia,
+    configuracion_individual
+)
 from .ai_processor import PREGUNTAS_DEMO
 from .message_service import enviar_registrado
 
@@ -78,7 +81,12 @@ def seleccionar_respuesta_ia(
 
         if (
             isinstance(pregunta, str)
-            and mensaje_admitido(pregunta, PREGUNTAS_DEMO)
+            and mensaje_admitido(
+                pregunta, PREGUNTAS_DEMO,
+                multicliente=os.getenv(
+                    "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+                ).lower() == "true"
+            )
         ):
             return str(salida_id)
 
@@ -95,9 +103,15 @@ def buscar_respuesta_ia(config, mensaje_id=None):
             )
 
 
-async def despachar_respuesta_ia(mensaje_id=None):
+async def despachar_respuesta_ia(
+    mensaje_id=None, *, config_individual=None
+):
 
-    config = configuracion_ia()
+    config = (
+        configuracion_ia()
+        if config_individual is None
+        else config_individual
+    )
 
     if config is None:
         return None
@@ -111,7 +125,13 @@ async def despachar_respuesta_ia(mensaje_id=None):
     if salida_id is None:
         return None
 
-    if configuracion_ia() != config:
+    if config_individual is not None:
+        if not await run_in_threadpool(
+            validar_configuracion, config
+        ):
+            return None
+
+    elif configuracion_ia() != config:
         return None
 
     confirmado = await run_in_threadpool(
@@ -123,7 +143,32 @@ async def despachar_respuesta_ia(mensaje_id=None):
     if confirmado != salida_id:
         return None
 
-    if configuracion_ia() != config:
+    if config_individual is not None:
+        if not await run_in_threadpool(
+            validar_configuracion, config
+        ):
+            return None
+
+    elif configuracion_ia() != config:
         return None
 
+    if config_individual is not None:
+        return await enviar_registrado(
+            salida_id,
+            tenant_id=config["tenant_id"],
+            sender=config["negocio"]
+        )
+
     return await enviar_registrado(salida_id)
+
+
+def validar_configuracion(config):
+
+    with closing(conectar()) as conn:
+        with conn.cursor() as cur:
+            return configuracion_individual(
+                cur,
+                config["tenant_id"],
+                config["negocio"],
+                config["cliente"]
+            ) == config

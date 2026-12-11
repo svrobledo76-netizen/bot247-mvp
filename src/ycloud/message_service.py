@@ -69,13 +69,43 @@ def registrar_salida(to, body):
             return str(cur.fetchone()[0])
 
 
-def marcar_sending(mid):
+def contexto_envio(tenant_id=None, sender=None):
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
-    sender = obtener_configuracion()["number"]
+    if tenant_id is None and sender is None:
+        return (
+            str(UUID(os.environ["YCLOUD_TENANT_ID"])),
+            obtener_configuracion()["number"]
+        )
+
+    if os.getenv(
+        "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+    ).lower() != "true":
+        raise ValueError("Enrutamiento desactivado")
+
+    if tenant_id is None or not numero_valido(sender):
+        raise ValueError("Contexto de envio invalido")
+
+    return str(UUID(str(tenant_id))), sender
+
+
+def marcar_sending(mid, *, tenant_id=None, sender=None):
+
+    tenant, sender = contexto_envio(tenant_id, sender)
 
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
+
+            if tenant_id is not None:
+                from .tenant_router import resolver_tenant
+
+                negocio = resolver_tenant(cur, sender)
+
+                if (
+                    negocio is None
+                    or negocio["tenant_id"] != tenant
+                    or not negocio["ai_enabled"]
+                ):
+                    raise ValueError("Canal no autorizado")
 
             # Serialize reservations across PostgreSQL connections. The
             # transaction lock is released on commit; the durable sending
@@ -134,9 +164,10 @@ def marcar_sending(mid):
 
 
 def finalizar_salida(mid, estado,
-                     provider_id=None, wamid=None):
+                     provider_id=None, wamid=None,
+                     *, tenant_id=None, sender=None):
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+    tenant, sender = contexto_envio(tenant_id, sender)
 
     with closing(conectar()) as conn:
         with conn, conn.cursor() as cur:
@@ -149,22 +180,27 @@ def finalizar_salida(mid, estado,
                     fecha_actualizacion = NOW()
                 WHERE id = %s
                   AND tenant_id = %s
+                  AND de = %s
+                  AND direccion = 'outbound'
                   AND estado = 'sending'
             """, (
                 estado,
                 provider_id,
                 wamid,
                 mid,
-                tenant
+                tenant,
+                sender
             ))
 
             if cur.rowcount != 1:
                 raise RuntimeError("Estado de envio invalido")
 
 
-def finalizar_error_proveedor(mid, exc):
+def finalizar_error_proveedor(
+    mid, exc, *, tenant_id=None, sender=None
+):
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+    tenant, sender = contexto_envio(tenant_id, sender)
 
     estado = (
         "failed"
@@ -186,6 +222,7 @@ def finalizar_error_proveedor(mid, exc):
                     fecha_actualizacion = NOW()
                 WHERE id = %s
                   AND tenant_id = %s
+                  AND de = %s
                   AND direccion = 'outbound'
                   AND estado = 'sending'
                 RETURNING de
@@ -197,7 +234,8 @@ def finalizar_error_proveedor(mid, exc):
                 exc.provider_fbtrace_id,
                 exc.provider_api_code,
                 mid,
-                tenant
+                tenant,
+                sender
             ))
 
             row = cur.fetchone()
@@ -218,12 +256,46 @@ def finalizar_error_proveedor(mid, exc):
     return estado
 
 
-async def enviar_registrado(mid):
+async def enviar_registrado(
+    mid, *, tenant_id=None, sender=None
+):
 
     from starlette.concurrency import run_in_threadpool
 
+    if tenant_id is not None or sender is not None:
+        from .tenant_router import obtener_tenant
+
+        if os.getenv(
+            "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+        ).lower() != "true":
+            raise ValueError("Enrutamiento desactivado")
+
+        if tenant_id is None or not numero_valido(sender):
+            raise ValueError("Configuracion incompleta")
+
+        tenant_id = str(UUID(str(tenant_id)))
+
+        negocio = await run_in_threadpool(
+            obtener_tenant, sender
+        )
+
+        if (
+            negocio is None
+            or negocio["tenant_id"] != tenant_id
+            or not negocio["ai_enabled"]
+        ):
+            raise ValueError("Negocio no autorizado")
+
+    opciones = {}
+
+    if tenant_id is not None:
+        opciones = {
+            "tenant_id": tenant_id,
+            "sender": sender
+        }
+
     reserva = await run_in_threadpool(
-        marcar_sending, mid
+        marcar_sending, mid, **opciones
     )
 
     if reserva is None:
@@ -234,7 +306,8 @@ async def enviar_registrado(mid):
     try:
         # Bound the complete request well below the five-minute recovery limit.
         result = await asyncio.wait_for(
-            enviar_mensaje_whatsapp(to, body), timeout=60
+            enviar_mensaje_whatsapp(to, body, **opciones),
+            timeout=60
         )
 
     except YCloudError as exc:
@@ -242,7 +315,8 @@ async def enviar_registrado(mid):
         estado = await run_in_threadpool(
             finalizar_error_proveedor,
             mid,
-            exc
+            exc,
+            **opciones
         )
 
         return {
@@ -253,7 +327,7 @@ async def enviar_registrado(mid):
     except ValueError:
 
         await run_in_threadpool(
-            finalizar_salida, mid, "failed"
+            finalizar_salida, mid, "failed", **opciones
         )
 
         return {"id": mid, "estado": "failed"}
@@ -261,7 +335,7 @@ async def enviar_registrado(mid):
     except Exception:
 
         await run_in_threadpool(
-            finalizar_salida, mid, "uncertain"
+            finalizar_salida, mid, "uncertain", **opciones
         )
 
         return {"id": mid, "estado": "uncertain"}
@@ -291,7 +365,8 @@ async def enviar_registrado(mid):
         mid,
         estado,
         provider_id,
-        wamid
+        wamid,
+        **opciones
     )
 
     return {

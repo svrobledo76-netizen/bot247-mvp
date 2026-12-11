@@ -50,11 +50,36 @@ def procesar_saliente(cur, evento):
     import os
     from uuid import UUID
 
-    tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
-    sender = os.environ["MY_WHATSAPP_NUMBER"]
+    multicliente = (
+        os.getenv(
+            "YCLOUD_TENANT_ROUTING_ENABLED", "false"
+        ).lower() == "true"
+    )
 
-    if msg.get("from") and msg["from"] != sender:
-        return "ignored"
+    if multicliente:
+
+        from .tenant_router import resolver_tenant
+        from .config import numero_valido
+
+        sender = msg.get("from")
+
+        if not numero_valido(sender):
+            return "ignored"
+
+        negocio = resolver_tenant(cur, sender)
+
+        if negocio is None:
+            return "ignored"
+
+        tenant = negocio["tenant_id"]
+
+    else:
+
+        tenant = str(UUID(os.environ["YCLOUD_TENANT_ID"]))
+        sender = os.environ["MY_WHATSAPP_NUMBER"]
+
+        if msg.get("from") and msg["from"] != sender:
+            return "ignored"
 
     cur.execute("""
         SELECT id, estado, wamid
@@ -86,6 +111,9 @@ def procesar_saliente(cur, evento):
             wamid = COALESCE(wamid, %s),
             fecha_actualizacion = NOW()
         WHERE id = %s
-    """, (estado, wamid, mid))
+          AND tenant_id = %s
+          AND de = %s
+          AND direccion = 'outbound'
+    """, (estado, wamid, mid, tenant, sender))
 
     return "processed"
