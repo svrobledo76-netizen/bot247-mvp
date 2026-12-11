@@ -1,0 +1,64 @@
+from uuid import UUID
+
+from .ai_memory import obtener_historial
+from .config import numero_valido
+
+
+def responder_reserva(
+    tenant_id,
+    mensaje_id,
+    cliente,
+    negocio,
+    mensaje
+):
+    from booking_chat import handle_booking
+    from booking_store import ensure_session
+
+    tenant_id = str(UUID(str(tenant_id)))
+
+    if (
+        not numero_valido(cliente)
+        or not numero_valido(negocio)
+        or cliente == negocio
+    ):
+        raise ValueError("Numeros invalidos")
+
+    sid = f"whatsapp:{tenant_id}:{negocio}:{cliente}"
+
+    ensure_session(sid, tenant_id)
+
+    historial = obtener_historial(
+        tenant_id,
+        mensaje_id,
+        cliente,
+        negocio
+    )
+
+    history = [
+        {
+            "role": item["role"],
+            "parts": [{"text": item["content"]}]
+        }
+        for item in historial
+    ]
+
+    history.append({
+        "role": "user",
+        "parts": [{"text": mensaje}]
+    })
+
+    respuesta = handle_booking(
+        mensaje,
+        history,
+        {},
+        sid,
+        tenant_id=tenant_id
+    )
+
+    if respuesta is None:
+        return None
+
+    return {
+        "answer": respuesta,
+        "sources": ["booking:engine"]
+    }
