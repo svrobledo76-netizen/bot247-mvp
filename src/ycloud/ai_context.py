@@ -1,3 +1,4 @@
+from difflib import SequenceMatcher
 import unicodedata
 import re
 
@@ -147,4 +148,71 @@ def normalizar_comercial(texto):
         texto
     )
 
-    return " ".join(texto.split())
+    return aproximar_intencion(" ".join(texto.split()))
+
+
+INTENCIONES_COMERCIALES = (
+    "cuanto cuesta",
+    "cuanto tarda",
+    "cuanto dura",
+    "cuanto tiempo tarda",
+    "cuanto tiempo dura",
+    "cuanto tiempo lleva",
+    "cuanto tiempo toma",
+    "cuanto cobran",
+    "que precio tiene",
+    "que duracion tiene",
+    "cual es el precio",
+    "cual es la duracion"
+)
+
+
+def aproximar_intencion(texto):
+    palabras = texto.removeprefix("y ").split()
+
+    if not palabras:
+        return texto
+
+    if any(p in palabras for p in (
+        "no", "ni", "cancelar", "cambiar",
+        "reservar", "agendar", "cita", "confirmar"
+    )):
+        return texto
+
+    candidatos = []
+
+    for patron in INTENCIONES_COMERCIALES:
+        partes = patron.split()
+        n = len(partes)
+
+        if len(palabras) < n:
+            continue
+
+        fragmento = " ".join(palabras[:n])
+
+        if fragmento == patron:
+            return texto
+
+        puntuacion = SequenceMatcher(
+            None, fragmento, patron
+        ).ratio()
+
+        if puntuacion >= 0.90:
+            candidatos.append(
+                (puntuacion, n, patron)
+            )
+
+    candidatos.sort(reverse=True)
+
+    if not candidatos:
+        return texto
+
+    if len(candidatos) > 1:
+        if candidatos[0][0] - candidatos[1][0] < 0.05:
+            return texto
+
+    _, n, patron = candidatos[0]
+
+    return " ".join(
+        [patron] + palabras[n:]
+    )
