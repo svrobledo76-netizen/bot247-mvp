@@ -142,12 +142,32 @@ def procesar_generacion(
             responder = responder_con_catalogo
 
         if usar_estado:
+            from .booking_config import reservas_activas
             from .conversation_state import resolver_conexion
-            resultado, servicio_contexto = resolver_conexion(
-                tenant_id, numero_negocio, cliente_autorizado, mensaje_id, pregunta
-            )
+
+            resultado = None
+
+            if reservas_activas():
+                from .booking_adapter import responder_reserva
+
+                resultado = responder_reserva(
+                    tenant_id,
+                    mensaje_id,
+                    cliente_autorizado,
+                    numero_negocio,
+                    pregunta
+                )
+
             if resultado is None:
-                resultado = responder(tenant_id, pregunta, history=[])
+                resultado, servicio_contexto = resolver_conexion(
+                    tenant_id, numero_negocio,
+                    cliente_autorizado, mensaje_id, pregunta
+                )
+
+            if resultado is None:
+                resultado = responder(
+                    tenant_id, pregunta, history=[]
+                )
         else:
             historial = obtener_historial(
                 tenant_id,
