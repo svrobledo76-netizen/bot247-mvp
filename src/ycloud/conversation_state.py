@@ -1,4 +1,5 @@
 """Persistent, channel-scoped context for the restricted demo."""
+import re
 from contextlib import closing
 from .event_repository import conectar
 from .ai_context import normalizar
@@ -13,8 +14,29 @@ def interpretar(pregunta):
     texto = normalizar(pregunta)
     if texto in REFERENCIAS:
         return "precio", REFERENCIAS[texto]
-    if texto in DURACION:
+    consulta = texto.removeprefix("y ")
+
+    if consulta in DURACION or consulta in {
+        "cuanto tiempo dura",
+        "cuanto tiempo lleva",
+        "cuanto tiempo se tarda",
+        "cuanto tiempo toma",
+        "que duracion tiene",
+        "cual es su duracion"
+    }:
         return "duracion", ""
+
+    match = re.fullmatch(
+        r"(?:cuanto tiempo dura|cuanto dura|"
+        r"cuanto tiempo tarda|cuanto tarda|"
+        r"cuanto tiempo lleva|cuanto tiempo toma|"
+        r"que duracion tiene|cual es la duracion de)"
+        r" (?:un |una |el |la |los |las )?(.+)",
+        consulta
+    )
+
+    if match:
+        return "duracion", match.group(1)
     if texto.startswith("me interesa una "):
         return "precio", texto[len("me interesa una "):]
     nombre = interpretar_precio(pregunta)
