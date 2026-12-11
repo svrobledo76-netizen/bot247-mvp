@@ -1,3 +1,4 @@
+from .booking_config import mensaje_admitido
 from contextlib import closing
 
 from starlette.concurrency import run_in_threadpool
@@ -63,8 +64,7 @@ def seleccionar_respuesta_ia(
 
         if (
             isinstance(pregunta, str)
-            and pregunta.strip().casefold()
-                in PREGUNTAS_DEMO
+            and mensaje_admitido(pregunta, PREGUNTAS_DEMO)
         ):
             return str(salida_id)
 

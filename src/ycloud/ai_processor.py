@@ -1,3 +1,4 @@
+from .booking_config import mensaje_admitido
 from contextlib import closing
 from uuid import UUID
 
@@ -76,7 +77,7 @@ def procesar_generacion(
 
             pregunta = row[0].strip()
 
-            if pregunta.casefold() not in PREGUNTAS_DEMO:
+            if not mensaje_admitido(pregunta, PREGUNTAS_DEMO):
                 return None
 
             if canal_bloqueado(

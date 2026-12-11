@@ -1,3 +1,4 @@
+from .booking_config import mensaje_admitido
 import os
 
 from uuid import UUID
@@ -112,7 +113,7 @@ def encolar_inteligente(cur, mensaje_id):
     if not row or not isinstance(row[0], str):
         return None
 
-    if row[0].strip().casefold() not in PREGUNTAS_DEMO:
+    if not mensaje_admitido(row[0], PREGUNTAS_DEMO):
         return None
 
     return encolar_generacion(

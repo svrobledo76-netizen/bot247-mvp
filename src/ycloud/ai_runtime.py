@@ -1,3 +1,4 @@
+from .booking_config import mensaje_admitido
 from contextlib import closing
 
 from .event_repository import conectar
@@ -71,8 +72,7 @@ def buscar_generacion_pendiente(cur, config, mensaje_id=None):
 
         if (
             isinstance(body, str)
-            and body.strip().casefold()
-                in PREGUNTAS_DEMO
+            and mensaje_admitido(body, PREGUNTAS_DEMO)
         ):
             return str(mid)
 
