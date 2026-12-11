@@ -386,7 +386,7 @@ def handle_booking(
 
     if service != "limpieza":
         return (
-            "Por ahora la agenda de prueba admite "
+            "Por el momento podemos agendar "
             "citas de limpieza dental. "
             "¿Deseas consultar sus horarios?"
         )
