@@ -55,12 +55,10 @@ def run_reconciliation(apply=False):
             "HORARIO:", start.isoformat()
         )
 
-        if status == "pending":
-            summary["review"] += 1
-            print("PENDIENTE ANTIGUA: REVISION MANUAL")
-            continue
-
         if not apply:
+            if status == "pending":
+                summary["review"] += 1
+                print("PENDIENTE ANTIGUA: REQUIERE RECONCILIACION")
             continue
 
         try:
