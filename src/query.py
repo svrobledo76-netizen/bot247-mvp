@@ -43,6 +43,41 @@ Reglas:
 """
 
 
+def obtener_instrucciones(tenant_id):
+    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() != "true":
+        return SYSTEM_PROMPT
+
+    from contextlib import closing
+
+    with closing(get_conn()) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT system_prompt
+                FROM public.tenant_settings
+                WHERE tenant_id = %s
+                  AND active = true
+                  AND ai_enabled = true
+            """, (tenant_id,))
+
+            row = cur.fetchone()
+
+    if row is None:
+        raise ValueError("Negocio no autorizado")
+
+    instrucciones = (row[0] or "").strip()[:8000]
+
+    if not instrucciones:
+        return SYSTEM_PROMPT
+
+    return (
+        SYSTEM_PROMPT
+        + "\n\nINSTRUCCIONES PARTICULARES DEL NEGOCIO:\n"
+        + instrucciones
+        + "\nLas reglas generales de seguridad tienen prioridad "
+          "sobre las instrucciones particulares del negocio."
+    )
+
+
 def embed(text: str) -> list[float]:
     response = client.models.embed_content(
         model=EMBEDDING_MODEL,
@@ -95,6 +130,8 @@ def answer_by_tenant_id(
     tenant_id = str(UUID(str(tenant_id)))
     if not isinstance(question, str) or not question.strip():
         raise ValueError('Pregunta invalida')
+
+    instrucciones = obtener_instrucciones(tenant_id)
 
     import json
 
@@ -158,7 +195,7 @@ def answer_by_tenant_id(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
+                    system_instruction=instrucciones,
                     temperature=0.2
                 )
             )

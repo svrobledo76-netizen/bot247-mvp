@@ -1,4 +1,6 @@
+import os
 from uuid import UUID
+from .tenant_router import obtener_tenant
 
 from .ai_memory import obtener_historial
 from .config import numero_valido
@@ -22,6 +24,21 @@ def responder_reserva(
         or cliente == negocio
     ):
         raise ValueError("Numeros invalidos")
+
+    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() == "true":
+        configuracion = obtener_tenant(negocio)
+
+        if configuracion is None:
+            return None
+
+        if configuracion["tenant_id"] != tenant_id:
+            return None
+
+        if not configuracion["ai_enabled"]:
+            return None
+
+        if not configuracion["booking_enabled"]:
+            return None
 
     sid = f"whatsapp:{tenant_id}:{negocio}:{cliente}"
 

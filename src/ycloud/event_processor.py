@@ -7,6 +7,7 @@ from contextlib import closing
 from psycopg2.extras import Json
 
 from .config import numero_valido
+from .tenant_router import resolver_tenant
 from .event_repository import conectar
 from .auto_reply import encolar_respuesta
 from .ai_activation import encolar_inteligente
@@ -52,6 +53,17 @@ def procesar_entrante(cur, evento):
 
     if recipient != numero_propio:
         return "ignored"
+
+    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() == "true":
+        configuracion = resolver_tenant(cur, recipient)
+
+        if configuracion is None:
+            return "ignored"
+
+        if configuracion["tenant_id"] != tenant:
+            return "ignored"
+
+        tenant = configuracion["tenant_id"]
 
     if not numero_valido(sender):
         return "ignored"

@@ -1,9 +1,11 @@
+import os
 from .booking_config import mensaje_admitido
 from contextlib import closing
 
 from starlette.concurrency import run_in_threadpool
 
 from .event_repository import conectar
+from .tenant_router import resolver_tenant
 from .circuit_breaker import canal_bloqueado
 from .ai_activation import configuracion_ia
 from .ai_processor import PREGUNTAS_DEMO
@@ -13,6 +15,18 @@ from .message_service import enviar_registrado
 def seleccionar_respuesta_ia(
     cur, config, mensaje_id=None
 ):
+
+    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() == "true":
+        negocio = resolver_tenant(cur, config["negocio"])
+
+        if negocio is None:
+            return None
+
+        if negocio["tenant_id"] != config["tenant_id"]:
+            return None
+
+        if not negocio["ai_enabled"]:
+            return None
 
     if canal_bloqueado(
         cur,

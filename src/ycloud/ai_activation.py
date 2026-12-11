@@ -10,6 +10,7 @@ from .config import (
 )
 
 from .ai_queue import encolar_generacion
+from .tenant_router import resolver_tenant
 from .circuit_breaker import canal_bloqueado, entrada_admitida
 from .ai_processor import PREGUNTAS_DEMO
 
@@ -80,6 +81,18 @@ def encolar_inteligente(cur, mensaje_id):
 
     if config is None:
         return None
+
+    if os.getenv("YCLOUD_TENANT_ROUTING_ENABLED", "false").lower() == "true":
+        negocio = resolver_tenant(cur, config["negocio"])
+
+        if negocio is None:
+            return None
+
+        if negocio["tenant_id"] != config["tenant_id"]:
+            return None
+
+        if not negocio["ai_enabled"]:
+            return None
 
     if canal_bloqueado(
         cur,
