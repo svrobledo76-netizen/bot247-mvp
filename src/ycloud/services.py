@@ -2,7 +2,7 @@
 import re
 from contextlib import closing
 from uuid import UUID
-from .ai_context import normalizar
+from .ai_context import normalizar_comercial
 from .event_repository import conectar
 
 NO_INFO = "No tengo esa informaci\u00f3n. Puedes consultarlo directamente con el responsable del negocio."
@@ -10,7 +10,7 @@ CLARIFY = "\u00bfDe qu\u00e9 servicio deseas conocer el precio?"
 
 
 def interpretar_precio(pregunta):
-    texto = normalizar(pregunta)
+    texto = normalizar_comercial(pregunta)
     if texto in {"cuanto cuesta", "cual es el precio", "cuanto cobran", "que precio tiene", "cual es su costo"}:
         return ""
     m = re.fullmatch(r"(?:cuanto cuesta|cual es el precio de|cuanto cobran por|que precio tiene) (?:un |una |el |la |los |las )?(.+)", texto)

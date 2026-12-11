@@ -2,7 +2,7 @@
 import re
 from contextlib import closing
 from .event_repository import conectar
-from .ai_context import normalizar
+from .ai_context import normalizar_comercial
 from .services import interpretar_precio, NO_INFO, CLARIFY
 
 REFERENCIAS = {"y la consulta": "consulta dental", "y la limpieza": "limpieza dental",
@@ -11,7 +11,7 @@ DURACION = {"cuanto tiempo tarda", "cuanto tarda", "cuanto dura", "cual es la du
 
 
 def interpretar(pregunta):
-    texto = normalizar(pregunta)
+    texto = normalizar_comercial(pregunta)
     if texto in REFERENCIAS:
         return "precio", REFERENCIAS[texto]
     consulta = texto.removeprefix("y ")
@@ -93,6 +93,31 @@ def resolver(cur, tenant, negocio, cliente, mid, pregunta):
     cur.execute("""SELECT nombre,precio,duracion_min,activo
         FROM ycloud_test.servicios WHERE tenant_id=%s AND nombre_normalizado=%s""",(tenant,nombre))
     row=cur.fetchone()
+
+    if row is None:
+        cur.execute(
+            "SELECT nombre,precio,duracion_min,activo,nombre_normalizado "
+            "FROM ycloud_test.servicios "
+            "WHERE tenant_id=%s AND activo=true "
+            "AND (nombre_normalizado LIKE %s "
+            "OR nombre_normalizado LIKE %s) LIMIT 2",
+            (tenant, nombre + ' %', '% ' + nombre)
+        )
+
+        matches = cur.fetchall()
+
+        if len(matches) == 1:
+            row = matches[0][:4]
+            nombre = matches[0][4]
+
+        elif len(matches) > 1:
+            return {
+                'answer': 'Hay varios servicios que coinciden. '
+                          'Cual de ellos te interesa: '
+                          + ', '.join(r[0] for r in matches) + '?',
+                'sources': ['catalogo:clarificacion']
+            }, None
+
     if row is None or not row[3]:
         return {'answer':NO_INFO,'sources':['catalogo:sin_coincidencia']}, None
     servicio,precio,duracion,_=row

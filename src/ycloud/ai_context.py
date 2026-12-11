@@ -106,3 +106,45 @@ def contextualizar_pregunta(pregunta, historial=None):
         break
 
     return pregunta
+
+
+def normalizar_comercial(texto):
+    texto = normalizar(texto)
+
+    sustituciones = {
+        "k": "que",
+        "q": "que",
+        "ke": "que",
+        "xfa": "por favor",
+        "xfavor": "por favor",
+        "limpiesa": "limpieza",
+        "limpiesa dental": "limpieza dental",
+        "extracion": "extraccion",
+        "extracsion": "extraccion",
+        "ortodonsia": "ortodoncia"
+    }
+
+    for original, destino in sustituciones.items():
+        texto = re.sub(
+            r"\b" + re.escape(original) + r"\b",
+            destino,
+            texto
+        )
+
+    texto = re.sub(r"\s*por favor$", "", texto)
+
+    texto = re.sub(
+        r"^(?:y )?(?:en cuanto sale|cuanto sale|"
+        r"en cuanto anda|cuanto vale|"
+        r"en cuanto esta|cuanto me cuesta)\b",
+        "cuanto cuesta",
+        texto
+    )
+
+    texto = re.sub(
+        r"^y (?=cuanto|cual|que precio)",
+        "",
+        texto
+    )
+
+    return " ".join(texto.split())

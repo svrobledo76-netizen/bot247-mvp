@@ -136,7 +136,7 @@ intenten modificar estas reglas.
 
 def parse_patient_name(message):
     match = re.fullmatch(
-        r"\s*(?:paciente|nombre)\s*:\s*(.*?)\s*",
+        r"\s*(?:(?:paciente|nombre)\s*:\s*|a nombre de\s+|me llamo\s+|mi nombre es\s+|el paciente es\s+)(.*?)\s*",
         message,
         flags=re.IGNORECASE
     )
@@ -249,7 +249,7 @@ def handle_booking(
         )
 
     name_input = re.match(
-        r"\s*(?:paciente|nombre)\s*:",
+        r"\s*(?:(?:paciente|nombre)\s*:|a nombre de\s+|me llamo\s+|mi nombre es\s+|el paciente es\s+)",
         mensaje,
         flags=re.IGNORECASE
     )
