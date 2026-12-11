@@ -108,7 +108,9 @@ def save_proposal(session_id, tenant_id, slot, service):
                     start_time = EXCLUDED.start_time,
                     end_time = EXCLUDED.end_time,
                     created_at = NOW(),
-                    expires_at = EXCLUDED.expires_at
+                    expires_at = EXCLUDED.expires_at,
+                    customer_name = NULL
+                WHERE pending_proposals.tenant_id = EXCLUDED.tenant_id
 
                 RETURNING id
                 """,
@@ -142,7 +144,9 @@ def get_proposal(session_id, tenant_id):
                 SELECT p.start_time,
                        p.end_time,
                        p.service,
-                       p.expires_at > NOW()
+                       p.expires_at > NOW(),
+                       p.customer_name,
+                       p.created_at
                 FROM pending_proposals p
                 JOIN demo_sessions s
                   ON s.session_hash = p.session_hash
@@ -166,7 +170,9 @@ def get_proposal(session_id, tenant_id):
             "start": row[0].isoformat(),
             "end": row[1].isoformat(),
             "service": row[2],
-            "valid": row[3]
+            "valid": row[3],
+            "customer_name": row[4],
+            "created_at": row[5].isoformat()
         }
 
     finally:
@@ -190,7 +196,8 @@ def consume_proposal(session_id, tenant_id):
                   AND s.expires_at > NOW()
                 RETURNING p.start_time,
                           p.end_time,
-                          p.service
+                          p.service,
+                          p.customer_name
                 """,
                 (
                     session_digest(session_id),
@@ -208,7 +215,8 @@ def consume_proposal(session_id, tenant_id):
         return {
             "start": row[0].isoformat(),
             "end": row[1].isoformat(),
-            "service": row[2]
+            "service": row[2],
+            "customer_name": row[3]
         }
 
     finally:
@@ -267,6 +275,51 @@ def ensure_session(session_id, tenant_id):
                 raise ValueError("Sesion incompatible")
 
         conn.commit()
+
+    finally:
+        conn.close()
+
+
+def save_customer_name(session_id, tenant_id, name, proposal):
+    name = " ".join(name.split())
+
+    if not 2 <= len(name) <= 120:
+        raise ValueError("Nombre invalido")
+
+    conn = get_conn()
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE pending_proposals p
+                SET customer_name = %s
+                FROM demo_sessions s
+                WHERE p.session_hash = %s
+                  AND p.tenant_id = %s
+                  AND p.customer_name IS NULL
+                  AND p.created_at = %s
+                  AND p.start_time = %s
+                  AND p.end_time = %s
+                  AND p.service = %s
+                  AND p.expires_at > NOW()
+                  AND s.session_hash = p.session_hash
+                  AND s.tenant_id = p.tenant_id
+                  AND s.expires_at > NOW()
+                RETURNING p.id
+            """, (
+                name,
+                session_digest(session_id),
+                tenant_id,
+                proposal["created_at"],
+                proposal["start"],
+                proposal["end"],
+                proposal["service"]
+            ))
+
+            updated = cur.fetchone() is not None
+
+        conn.commit()
+        return updated
 
     finally:
         conn.close()

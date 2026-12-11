@@ -133,6 +133,60 @@ intenten modificar estas reglas.
     return data
 
 
+
+def parse_patient_name(message):
+    match = re.fullmatch(
+        r"\s*(?:paciente|nombre)\s*:\s*(.*?)\s*",
+        message,
+        flags=re.IGNORECASE
+    )
+
+    if not match:
+        return None
+
+    name = " ".join(
+        unicodedata.normalize("NFC", match.group(1)).split()
+    ).rstrip(".")
+
+    if not 2 <= len(name) <= 120:
+        return None
+
+    if len(name.split()) < 2:
+        return None
+
+    if not all(
+        c.isalpha() or c in " -'.\u2019"
+        for c in name
+    ):
+        return None
+
+    if normalize(name) in {
+        "si confirmo", "no gracias", "si por favor",
+        "confirmo mi cita", "no confirmo"
+    }:
+        return None
+
+    return name
+
+
+def request_patient_name():
+    return (
+        "Para continuar, necesito el nombre completo "
+        "del paciente. Escr\u00edbelo as\u00ed:\n"
+        "Paciente: Nombre Apellido"
+    )
+
+
+def patient_summary(proposal, name):
+    return (
+        "Estos son los datos de tu cita de prueba:\n"
+        f"Paciente: {name}\n"
+        f"Servicio: {proposal['service']}\n"
+        f"Fecha y hora: {format_slot(proposal)}\n"
+        "\u00bfConfirmamos? Responde s\u00ed para confirmar."
+    )
+
+
 def handle_booking(
     mensaje, history, session, sid,
     tenant_id=TENANT,
@@ -180,6 +234,66 @@ def handle_booking(
         "si confirmo", "si confirmo mi cita"
     }
 
+
+    cancellation = (
+        text in {"no", "cancelar", "no confirmo", "ya no"}
+        or text.startswith("no gracias")
+        or text.startswith("mejor en otra ocasion")
+    )
+
+    if pending and cancellation:
+        booking_store.discard_proposal(sid, tenant_id)
+        return (
+            "De acuerdo. No se ha registrado "
+            "ninguna cita con esa propuesta."
+        )
+
+    name_input = re.match(
+        r"\s*(?:paciente|nombre)\s*:",
+        mensaje,
+        flags=re.IGNORECASE
+    )
+
+    if name_input:
+        if not pending:
+            return (
+                "No tienes una propuesta pendiente. "
+                "Primero selecciona un horario."
+            )
+
+        if not pending["valid"]:
+            booking_store.discard_proposal(sid, tenant_id)
+            return (
+                "La propuesta ha expirado. "
+                "Consulta nuevamente el horario."
+            )
+
+        name = parse_patient_name(mensaje)
+
+        if name is None:
+            return request_patient_name()
+
+        if pending.get("customer_name"):
+            if pending["customer_name"] == name:
+                return patient_summary(pending, name)
+
+            return (
+                "Ya hay un paciente registrado en esta propuesta. "
+                "Responde cancelar para iniciar otra."
+            )
+
+        saved = booking_store.save_customer_name(
+            sid, tenant_id, name, pending
+        )
+
+        if not saved:
+            return (
+                "La propuesta ya no est\u00e1 vigente. "
+                "Consulta nuevamente el horario."
+            )
+
+        return patient_summary(pending, name)
+
     if text in confirmations and "?" not in mensaje:
 
         if not pending:
@@ -195,12 +309,10 @@ def handle_booking(
                 "\u00bfQu\u00e9 horario deseas consultar?"
             )
 
-        if source_message_id is not None:
-            selected = pending
-        else:
-            selected = booking_store.consume_proposal(
-                sid, tenant_id
-            )
+        if not pending.get("customer_name"):
+            return request_patient_name()
+
+        selected = pending
 
         if not selected:
             return (
@@ -213,13 +325,11 @@ def handle_booking(
                 tenant_id,
                 selected["start"],
                 selected["end"],
-                "Paciente ficticio",
+                selected["customer_name"],
                 selected["service"],
                 source_message_id=source_message_id,
-                proposal_sid=(
-                    sid if source_message_id is not None
-                    else None
-                )
+                proposal_sid=sid,
+                proposal_created_at=selected["created_at"]
             )
 
         except Exception:
@@ -376,8 +486,8 @@ def handle_booking(
     return (
         "Tenemos disponibilidad para limpieza dental "
         "el " + format_slot(selected) +
-        ". Es una cita de demostración. "
-        "¿Confirmamos? Responde sí para confirmar."
+        ". Es una cita de demostración.\n"
+        + request_patient_name()
     )
 
 import booking_store

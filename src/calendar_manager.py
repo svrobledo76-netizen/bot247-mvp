@@ -278,7 +278,8 @@ def book_appointment(
     customer_name,
     service_name,
     source_message_id=None,
-    proposal_sid=None
+    proposal_sid=None,
+    proposal_created_at=None,
 ):
 
     if source_message_id is not None:
@@ -337,7 +338,7 @@ def book_appointment(
     try:
         with conn.cursor() as cur:
 
-            if source_message_id is not None:
+            if proposal_sid is not None:
                 from booking_store import session_digest
 
                 cur.execute("""
@@ -348,6 +349,8 @@ def book_appointment(
                       AND p.start_time = %s
                       AND p.end_time = %s
                       AND p.service = %s
+                      AND p.customer_name = %s
+                      AND p.created_at = %s
                       AND p.expires_at > NOW()
                       AND s.session_hash = p.session_hash
                       AND s.tenant_id = p.tenant_id
@@ -358,7 +361,9 @@ def book_appointment(
                     tenant_id,
                     start,
                     end,
-                    service_name
+                    service_name,
+                    customer_name,
+                    proposal_created_at
                 ))
 
                 if cur.fetchone() is None:
@@ -464,7 +469,7 @@ def book_appointment(
             body={
                 "id": event_id,
                 "summary": "Contesta - " + service_name,
-                "description": "Reservacion de prueba",
+                "description": "Paciente: " + customer_name,
                 "start": {
                     "dateTime": start.isoformat(),
                     "timeZone": data["timezone"]
