@@ -1,4 +1,4 @@
-from .booking_config import mensaje_admitido
+from .booking_config import mensaje_admitido, reservas_activas
 import os
 
 from uuid import UUID
@@ -15,6 +15,9 @@ from .ai_processor import PREGUNTAS_DEMO
 
 
 TENANT_DEMO = "4899db16-edfa-476b-bf7e-270f58ca4cf9"
+
+
+TENANT_BOOKING_DEMO = "db35eb18-9644-4377-9f0e-81cd8479ce39"
 
 
 def inteligencia_activa():
@@ -48,7 +51,11 @@ def configuracion_ia():
         )
 
         if (
-            tenant != TENANT_DEMO
+            tenant != (
+                TENANT_BOOKING_DEMO
+                if reservas_activas()
+                else TENANT_DEMO
+            )
             or not numero_valido(cliente)
             or not numero_valido(negocio)
             or cliente == negocio
