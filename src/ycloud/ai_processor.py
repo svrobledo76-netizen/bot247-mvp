@@ -1,4 +1,4 @@
-from .booking_config import mensaje_admitido
+from .booking_config import mensaje_admitido, reservas_activas
 from contextlib import closing
 from uuid import UUID
 
@@ -97,7 +97,7 @@ def procesar_generacion(
 
             # Local catalog/state resolution needs no external API. Keep it
             # in the reservation transaction, with a savepoint for failures.
-            if responder is None:
+            if responder is None and not reservas_activas():
                 from .conversation_state import interpretar, resolver, guardar_contexto
                 if interpretar(pregunta)[0] is not None:
                     cur.execute("SAVEPOINT respuesta_directa")
@@ -142,7 +142,6 @@ def procesar_generacion(
             responder = responder_con_catalogo
 
         if usar_estado:
-            from .booking_config import reservas_activas
             from .conversation_state import resolver_conexion
 
             resultado = None
