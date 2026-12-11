@@ -52,7 +52,8 @@ def responder_reserva(
         history,
         {},
         sid,
-        tenant_id=tenant_id
+        tenant_id=tenant_id,
+        source_message_id=mensaje_id
     )
 
     if respuesta is None:

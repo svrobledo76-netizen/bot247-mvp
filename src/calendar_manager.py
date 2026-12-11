@@ -276,7 +276,8 @@ def book_appointment(
     start_time,
     end_time,
     customer_name,
-    service_name
+    service_name,
+    source_message_id=None
 ):
 
     data = get_connection(tenant_id)
@@ -331,11 +332,12 @@ def book_appointment(
                     start_time,
                     end_time,
                     status,
-                    google_event_id
+                    google_event_id,
+                    source_message_id
                 )
                 VALUES (
                     %s, %s, %s, %s,
-                    %s, %s, 'pending', %s
+                    %s, %s, 'pending', %s, %s
                 )
                 """,
                 (
@@ -345,7 +347,8 @@ def book_appointment(
                     service_name,
                     start,
                     end,
-                    event_id
+                    event_id,
+                    source_message_id
                 )
             )
 
@@ -572,3 +575,45 @@ def reconcile_appointment(tenant_id, appointment_id):
         "appointment_id": str(appointment_id),
         "google_event_id": event_id
     }
+
+
+def find_appointment_by_message(tenant_id, source_message_id):
+
+    if source_message_id is None:
+        return None
+
+    conn = get_conn()
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id,
+                       status,
+                       google_event_id,
+                       start_time,
+                       end_time,
+                       service
+                FROM public.appointments
+                WHERE tenant_id = %s
+                  AND source_message_id = %s
+            """, (
+                tenant_id,
+                source_message_id
+            ))
+
+            row = cur.fetchone()
+
+            if row is None:
+                return None
+
+            return {
+                "appointment_id": str(row[0]),
+                "status": row[1],
+                "google_event_id": row[2],
+                "start": row[3].isoformat(),
+                "end": row[4].isoformat(),
+                "service": row[5]
+            }
+
+    finally:
+        conn.close()

@@ -135,7 +135,8 @@ intenten modificar estas reglas.
 
 def handle_booking(
     mensaje, history, session, sid,
-    tenant_id=TENANT
+    tenant_id=TENANT,
+    source_message_id=None
 ):
 
     text = normalize(mensaje)
@@ -178,7 +179,8 @@ def handle_booking(
                 selected["start"],
                 selected["end"],
                 "Paciente ficticio",
-                selected["service"]
+                selected["service"],
+                source_message_id=source_message_id
             )
 
         except Exception:
