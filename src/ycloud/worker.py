@@ -156,9 +156,15 @@ async def trabajador():
 
                     ultimo_mantenimiento = ahora
 
+                inicio = time.perf_counter()
                 resultado = await run_in_threadpool(
                     procesar_siguiente
                 )
+                if resultado is not None:
+                    logger.info(
+                        "PERF event_processing_ms=%.2f",
+                        (time.perf_counter() - inicio) * 1000
+                    )
 
                 salida = await despachar_respuesta()
 
@@ -178,11 +184,23 @@ async def trabajador():
 
                         ultimo_mantenimiento_ia = ahora
 
+                    inicio = time.perf_counter()
                     generacion = await run_in_threadpool(
                         procesar_siguiente_ia
                     )
+                    if generacion is not None:
+                        logger.info(
+                            "PERF ai_generation_ms=%.2f",
+                            (time.perf_counter() - inicio) * 1000
+                        )
 
+                    inicio = time.perf_counter()
                     salida_ia = await despachar_respuesta_ia()
+                    if salida_ia is not None:
+                        logger.info(
+                            "PERF ai_dispatch_ms=%.2f",
+                            (time.perf_counter() - inicio) * 1000
+                        )
 
                 if all(
                     item is None

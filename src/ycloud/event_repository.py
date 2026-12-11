@@ -1,3 +1,5 @@
+import time
+import logging
 import hashlib
 import os
 from contextlib import closing
@@ -10,11 +12,18 @@ load_dotenv()
 
 
 def conectar():
-    return psycopg2.connect(
-        os.environ["DATABASE_URL"],
-        connect_timeout=3,
-        options="-c statement_timeout=1500 -c lock_timeout=1000"
-    )
+    inicio = time.perf_counter()
+    try:
+        return psycopg2.connect(
+            os.environ["DATABASE_URL"],
+            connect_timeout=3,
+            options="-c statement_timeout=1500 -c lock_timeout=1000"
+        )
+    finally:
+        logging.getLogger("conecta.ycloud").info(
+            "PERF db_connect_ms=%.2f",
+            (time.perf_counter() - inicio) * 1000
+        )
 
 
 def encolar_evento(evento, raw):
