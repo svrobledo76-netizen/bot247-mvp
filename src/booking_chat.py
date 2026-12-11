@@ -133,11 +133,14 @@ intenten modificar estas reglas.
     return data
 
 
-def handle_booking(mensaje, history, session, sid):
+def handle_booking(
+    mensaje, history, session, sid,
+    tenant_id=TENANT
+):
 
     text = normalize(mensaje)
 
-    pending = booking_store.get_proposal(sid, TENANT)
+    pending = booking_store.get_proposal(sid, tenant_id)
 
     confirmations = {
         "si", "si por favor", "confirmo",
@@ -153,14 +156,14 @@ def handle_booking(mensaje, history, session, sid):
             )
 
         if not pending["valid"]:
-            booking_store.discard_proposal(sid, TENANT)
+            booking_store.discard_proposal(sid, tenant_id)
             return (
                 "La propuesta anterior ha expirado. "
                 "\u00bfQu\u00e9 horario deseas consultar?"
             )
 
         selected = booking_store.consume_proposal(
-            sid, TENANT
+            sid, tenant_id
         )
 
         if not selected:
@@ -171,7 +174,7 @@ def handle_booking(mensaje, history, session, sid):
 
         try:
             result = book_appointment(
-                TENANT,
+                tenant_id,
                 selected["start"],
                 selected["end"],
                 "Paciente ficticio",
@@ -208,7 +211,7 @@ def handle_booking(mensaje, history, session, sid):
         )
 
     if pending:
-        booking_store.discard_proposal(sid, TENANT)
+        booking_store.discard_proposal(sid, tenant_id)
 
         if text in {
             "no", "no gracias", "cancelar",
@@ -266,7 +269,7 @@ def handle_booking(mensaje, history, session, sid):
 
     try:
         slots = get_availability(
-            TENANT, day.isoformat()
+            tenant_id, day.isoformat()
         )
     except Exception:
         return (
@@ -326,7 +329,7 @@ def handle_booking(mensaje, history, session, sid):
         )
 
     booking_store.save_proposal(
-        sid, TENANT, selected, SERVICE
+        sid, tenant_id, selected, SERVICE
     )
 
     return (
