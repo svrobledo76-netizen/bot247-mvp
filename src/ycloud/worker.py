@@ -14,6 +14,11 @@ from .ai_runtime import procesar_siguiente_ia
 from .ai_dispatch import despachar_respuesta_ia
 from .ai_activation import configuracion_ia
 from .ai_queue import recuperar_generaciones
+from .appointment_recovery import (
+    recuperacion_activa,
+    recuperar_citas,
+    RECOVERY_INTERVAL
+)
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -104,6 +109,25 @@ def mantenimiento_ia():
             )
 
 
+async def trabajador_recuperacion_citas():
+
+    while True:
+        try:
+            if recuperacion_activa():
+                await run_in_threadpool(recuperar_citas)
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception as exc:
+            logger.error(
+                "Appointment recovery worker error: %s",
+                type(exc).__name__
+            )
+
+        await asyncio.sleep(RECOVERY_INTERVAL)
+
+
 async def trabajador():
 
     ultimo_mantenimiento = None
@@ -111,6 +135,10 @@ async def trabajador():
     ultimo_mantenimiento_ia = None
 
     logger.info("Worker YCloud iniciado")
+
+    tarea_recuperacion = asyncio.create_task(
+        trabajador_recuperacion_citas()
+    )
 
     try:
         while True:
@@ -231,4 +259,11 @@ async def trabajador():
                 await asyncio.sleep(5)
 
     finally:
+        tarea_recuperacion.cancel()
+
+        await asyncio.gather(
+            tarea_recuperacion,
+            return_exceptions=True
+        )
+
         logger.info("Worker YCloud detenido")
