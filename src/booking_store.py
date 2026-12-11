@@ -236,3 +236,37 @@ def discard_proposal(session_id, tenant_id):
 
     finally:
         conn.close()
+
+
+def ensure_session(session_id, tenant_id):
+    conn = get_conn()
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO demo_sessions (
+                    session_hash,
+                    tenant_id,
+                    expires_at
+                )
+                VALUES (
+                    %s, %s,
+                    NOW() + INTERVAL '1 hour'
+                )
+                ON CONFLICT (session_hash)
+                DO UPDATE SET
+                    expires_at = EXCLUDED.expires_at
+                WHERE demo_sessions.tenant_id = EXCLUDED.tenant_id
+                RETURNING session_hash
+            """, (
+                session_digest(session_id),
+                tenant_id
+            ))
+
+            if cur.fetchone() is None:
+                raise ValueError("Sesion incompatible")
+
+        conn.commit()
+
+    finally:
+        conn.close()
