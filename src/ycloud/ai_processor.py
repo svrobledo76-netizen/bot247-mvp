@@ -97,9 +97,34 @@ def procesar_generacion(
 
             # Local catalog/state resolution needs no external API. Keep it
             # in the reservation transaction, with a savepoint for failures.
-            if responder is None and not reservas_activas():
+            if responder is None:
                 from .conversation_state import interpretar, resolver, guardar_contexto
-                if interpretar(pregunta)[0] is not None:
+                tipo, _ = interpretar(pregunta)
+                ruta_directa = tipo is not None
+
+                if ruta_directa and reservas_activas():
+                    from booking_store import session_digest
+                    from .ai_context import normalizar
+
+                    sid = (
+                        f"whatsapp:{tenant_id}:"
+                        f"{numero_negocio}:{cliente_autorizado}"
+                    )
+
+                    cur.execute(
+                        "SELECT EXISTS ("
+                        "SELECT 1 FROM public.pending_proposals "
+                        "WHERE session_hash = %s AND tenant_id = %s"
+                        ")",
+                        (session_digest(sid), tenant_id)
+                    )
+
+                    ruta_directa = (
+                        not cur.fetchone()[0]
+                        and not normalizar(pregunta).startswith("me interesa")
+                    )
+
+                if ruta_directa:
                     cur.execute("SAVEPOINT respuesta_directa")
                     try:
                         resultado, servicio = resolver(
