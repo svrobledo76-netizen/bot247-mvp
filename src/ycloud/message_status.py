@@ -94,8 +94,42 @@ def procesar_saliente(cur, evento):
     row = cur.fetchone()
 
     if row is None:
-        # No crear mensajes de origen desconocido.
-        # Reintentar por si el envio sigue en proceso.
+
+        if msg.get("externalId") is not None:
+            raise LookupError("Mensaje saliente no registrado")
+
+        from .human_takeover import (
+            inbox_autorizado,
+            procesar_intervencion_humana
+        )
+
+        if inbox_autorizado(msg):
+
+            cur.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM ycloud_test.mensajes
+                    WHERE tenant_id = %s
+                      AND direccion = 'outbound'
+                      AND de = %s
+                      AND para = %s
+                      AND (
+                          estado = 'sending'
+                          OR (
+                              estado = 'uncertain'
+                              AND ycloud_message_id IS NULL
+                          )
+                      )
+                )
+            """, (tenant, sender, msg.get("to")))
+
+            if cur.fetchone()[0]:
+                raise LookupError("Origen saliente pendiente")
+
+            return procesar_intervencion_humana(
+                cur, evento
+            )
+
         raise LookupError("Mensaje saliente no registrado")
 
     mid, actual, anterior_wamid = row

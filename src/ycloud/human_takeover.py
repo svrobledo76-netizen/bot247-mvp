@@ -36,17 +36,71 @@ def ia_pausada(cur, tenant, negocio, cliente):
     return bool(cur.fetchone()[0])
 
 
+def inbox_autorizado(msg):
+
+    if not takeover_activo():
+        return False
+
+    if os.getenv(
+        "YCLOUD_INBOX_TAKEOVER_ENABLED", "false"
+    ).lower() != "true":
+        return False
+
+    if msg.get("from") != os.getenv(
+        "YCLOUD_INBOX_TAKEOVER_NUMBER"
+    ):
+        return False
+
+    if msg.get("externalId") is not None:
+        return False
+
+    if msg.get("status") not in (
+        "sent", "delivered", "read"
+    ):
+        return False
+
+    if not msg.get("sendTime"):
+        return False
+
+    try:
+        inicio = datetime.fromisoformat(
+            os.environ["YCLOUD_INBOX_TAKEOVER_SINCE"]
+            .replace("Z", "+00:00")
+        )
+
+        fecha = datetime.fromisoformat(
+            msg["sendTime"].replace("Z", "+00:00")
+        )
+
+        if inicio.tzinfo is None or fecha.tzinfo is None:
+            return False
+
+        return fecha >= inicio
+
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
 def procesar_intervencion_humana(cur, evento):
 
     if not takeover_activo():
         return "ignored"
 
-    if evento.get("type") != EVENTO_HUMANO:
-        return "ignored"
-
     msg = evento.get("whatsappMessage")
 
     if not isinstance(msg, dict):
+        return "ignored"
+
+    tipo = evento.get("type")
+
+    if tipo == "whatsapp.message.updated":
+        if not inbox_autorizado(msg):
+            return "ignored"
+
+    elif tipo != EVENTO_HUMANO:
+        return "ignored"
+
+    if msg.get("externalId") is not None:
         return "ignored"
 
     if msg.get("groupId"):
