@@ -72,8 +72,15 @@ def responder_reserva(
 
     from .appointment_management import (
         responder_consulta,
-        responder_cancelacion
+        responder_cancelacion,
+        responder_reprogramacion
     )
+
+    reprogramacion = responder_reprogramacion(
+        tenant_id, negocio, cliente, mensaje_id, mensaje
+    )
+    if reprogramacion is not None:
+        return {"answer": reprogramacion, "sources": ["booking:rescheduling"]}
 
     cancelacion = responder_cancelacion(
         tenant_id,

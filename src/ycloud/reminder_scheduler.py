@@ -67,6 +67,11 @@ def programar_recordatorios(cur):
             template_name
         )
         WHERE a.status = 'confirmed'
+          AND NOT EXISTS (
+              SELECT 1 FROM public.appointment_operations o
+              WHERE o.tenant_id = a.tenant_id AND o.appointment_id = a.id
+                AND o.status IN ('processing', 'uncertain')
+          )
           AND a.reminders_opt_in = true
           AND a.reminders_consent_at IS NOT NULL
           AND a.google_event_id IS NOT NULL

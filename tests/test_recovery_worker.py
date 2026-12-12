@@ -38,37 +38,67 @@ def test_rotation(monkeypatch):
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_worker_activation(monkeypatch, enabled):
-
+@pytest.mark.parametrize("operations_enabled", [True, False])
+def test_worker_activation(
+    monkeypatch, enabled, operations_enabled
+):
     monkeypatch.setattr(
         worker, "recuperacion_activa",
         Mock(return_value=enabled)
     )
 
-    run = AsyncMock()
+    monkeypatch.setenv(
+        "YCLOUD_APPOINTMENT_OPERATIONS_ENABLED",
+        str(operations_enabled).lower()
+    )
+
+    monkeypatch.setenv(
+        "YCLOUD_APPOINTMENT_RESCHEDULING_ENABLED",
+        "false"
+    )
+
+    run = AsyncMock(return_value=0)
     monkeypatch.setattr(worker, "run_in_threadpool", run)
 
-    sleep = AsyncMock(side_effect=asyncio.CancelledError())
+    sleep = AsyncMock(
+        side_effect=asyncio.CancelledError()
+    )
+
     monkeypatch.setattr(worker.asyncio, "sleep", sleep)
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(worker.trabajador_recuperacion_citas())
 
-    assert run.call_count == int(enabled)
-    sleep.assert_awaited_once_with(300)
+    expected = []
+
+    if enabled:
+        expected.append(worker.recuperar_citas)
+
+    if operations_enabled:
+        expected.append(worker.recuperar_cancelaciones)
+
+    expected.append(worker.recuperar_reprogramaciones)
+
+    assert [c.args[0] for c in run.await_args_list] == expected
+    sleep.assert_awaited_once_with(worker.RECOVERY_INTERVAL)
 
 
-def test_worker_failure(monkeypatch):
+@pytest.mark.parametrize("failure_index", [0, 1, 2])
+def test_worker_failure(monkeypatch, failure_index):
 
     monkeypatch.setattr(
         worker, "recuperacion_activa",
         Mock(return_value=True)
     )
 
-    run = AsyncMock(side_effect=[
-        TimeoutError(),
-        {}
-    ])
+    monkeypatch.setenv(
+        "YCLOUD_APPOINTMENT_OPERATIONS_ENABLED", "true"
+    )
+
+    results = [0, 0, 0, 0, 0, 0]
+    results[failure_index] = TimeoutError()
+
+    run = AsyncMock(side_effect=results)
 
     monkeypatch.setattr(worker, "run_in_threadpool", run)
 
@@ -82,4 +112,10 @@ def test_worker_failure(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(worker.trabajador_recuperacion_citas())
 
-    assert run.call_count == 2
+    expected = [
+        worker.recuperar_citas,
+        worker.recuperar_cancelaciones,
+        worker.recuperar_reprogramaciones
+    ] * 2
+
+    assert [c.args[0] for c in run.await_args_list] == expected

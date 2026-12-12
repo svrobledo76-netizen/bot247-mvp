@@ -206,16 +206,16 @@ def get_availability(tenant_id, date_str):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT start_time, end_time
-                FROM appointments
+                SELECT lower(slot), upper(slot)
+                FROM appointments a
+                CROSS JOIN LATERAL unnest(a.occupied_slots) AS slot
                 WHERE tenant_id = %s
                   AND status IN (
                       'pending', 'confirmed', 'uncertain'
                   )
-                  AND start_time < %s
-                  AND end_time > %s
+                  AND slot && tstzrange(%s, %s, '[)')
                 """,
-                (tenant_id, end, start)
+                (tenant_id, start, end)
             )
 
             busy.extend(cur.fetchall())

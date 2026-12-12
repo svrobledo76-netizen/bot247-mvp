@@ -116,6 +116,11 @@ def aplicar_cambio(
               AND status = 'confirmed'
               AND start_time = %s
               AND end_time = %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.appointment_operations o
+                  WHERE o.tenant_id = appointments.tenant_id AND o.appointment_id = appointments.id
+                    AND o.status IN ('processing', 'uncertain')
+              )
         """, (
             start, end,
             appointment_id, tenant_id,
@@ -135,6 +140,11 @@ def aplicar_cambio(
               AND status = 'confirmed'
               AND start_time = %s
               AND end_time = %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.appointment_operations o
+                  WHERE o.tenant_id = appointments.tenant_id AND o.appointment_id = appointments.id
+                    AND o.status IN ('processing', 'uncertain')
+              )
         """, (
             appointment_id, tenant_id,
             event_id, old_start, old_end
@@ -222,6 +232,11 @@ def buscar_citas_para_sincronizar():
                 JOIN public.tenant_settings s
                   ON s.tenant_id = a.tenant_id
                 WHERE a.status = 'confirmed'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.appointment_operations o
+                      WHERE o.tenant_id = a.tenant_id AND o.appointment_id = a.id
+                        AND o.status IN ('processing', 'uncertain')
+                  )
                   AND a.google_event_id IS NOT NULL
                   AND a.start_time > NOW()
                   AND a.start_time <=

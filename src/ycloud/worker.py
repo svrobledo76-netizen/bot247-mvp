@@ -18,6 +18,7 @@ from .ai_activation import (
 )
 from .ai_queue import recuperar_generaciones
 from .appointment_operations import recuperar_cancelaciones
+from .appointment_rescheduling import recuperar_reprogramaciones
 from .appointment_recovery import (
     recuperacion_activa,
     recuperar_citas,
@@ -202,33 +203,41 @@ def mantenimiento_ia():
 async def trabajador_recuperacion_citas():
 
     while True:
-        try:
-            if recuperacion_activa():
-                await run_in_threadpool(recuperar_citas)
+        tareas = []
 
-            if os.getenv(
-                "YCLOUD_APPOINTMENT_OPERATIONS_ENABLED",
-                "false"
-            ).lower() == "true":
+        if recuperacion_activa():
+            tareas.append(("Reservas", recuperar_citas))
 
-                cancelaciones = await run_in_threadpool(
-                    recuperar_cancelaciones
-                )
+        if os.getenv(
+            "YCLOUD_APPOINTMENT_OPERATIONS_ENABLED",
+            "false"
+        ).lower() == "true":
+            tareas.append(
+                ("Cancelaciones", recuperar_cancelaciones)
+            )
 
-                if cancelaciones:
+        tareas.append(
+            ("Reprogramaciones", recuperar_reprogramaciones)
+        )
+
+        for nombre, recuperar in tareas:
+            try:
+                resultado = await run_in_threadpool(recuperar)
+
+                if resultado:
                     logger.info(
-                        "Cancelaciones recuperadas=%s",
-                        cancelaciones
+                        "%s recuperadas=%s",
+                        nombre, resultado
                     )
 
-        except asyncio.CancelledError:
-            raise
+            except asyncio.CancelledError:
+                raise
 
-        except Exception as exc:
-            logger.error(
-                "Appointment recovery worker error: %s",
-                type(exc).__name__
-            )
+            except Exception as exc:
+                logger.error(
+                    "%s recovery error: %s",
+                    nombre, type(exc).__name__
+                )
 
         await asyncio.sleep(RECOVERY_INTERVAL)
 

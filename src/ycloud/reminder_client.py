@@ -135,7 +135,6 @@ def envio_autorizado(
                           FROM public.appointment_operations o
                           WHERE o.tenant_id = a.tenant_id
                             AND o.appointment_id = a.id
-                            AND o.operation = 'cancel'
                             AND o.status IN (
                                 'processing',
                                 'uncertain'

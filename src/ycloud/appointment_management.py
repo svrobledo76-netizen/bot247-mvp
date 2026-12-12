@@ -151,6 +151,7 @@ def solicita_gestion(mensaje):
     return (
         solicita_consulta(mensaje)
         or solicita_cancelacion(mensaje)
+        or solicita_reprogramacion(mensaje)
     )
 
 
@@ -310,3 +311,109 @@ def responder_cancelacion(
     )
 
     return "\n".join(lineas)
+
+
+def solicita_reprogramacion(mensaje):
+    texto = normalizar(mensaje)
+    return texto in {
+        'reprogramar cita', 'reprogramar mi cita', 'quiero reprogramar mi cita',
+        'cambiar mi cita', 'quiero cambiar mi cita', 'cambiar horario de mi cita',
+        'necesito reprogramar mi cita', 'reprogramar una cita',
+        'confirmar reprogramacion', 'horarios reprogramacion', 'elegir horario'
+    } or any(texto.startswith(prefix) for prefix in (
+        'reprogramar cita ', 'confirmar reprogramacion ',
+        'horarios reprogramacion ', 'elegir horario '))
+
+
+def reprogramacion_activa():
+    import os
+    return os.getenv(
+        "YCLOUD_APPOINTMENT_RESCHEDULING_ENABLED",
+        "false"
+    ).lower() == "true"
+
+
+def responder_reprogramacion(tenant_id, negocio, cliente, mensaje_id, mensaje):
+    if not solicita_reprogramacion(mensaje):
+        return None
+    if not reprogramacion_activa():
+        return 'Para reprogramar tu cita, por favor contacta con recepcion.'
+
+    from datetime import datetime
+    from .appointment_rescheduling import (
+        solicitar_reprogramacion, consultar_operacion, horarios_reprogramacion,
+        seleccionar_horario, ejecutar_reprogramacion)
+
+    texto = normalizar(mensaje)
+    unavailable = ('No fue posible preparar el cambio. Escribe REPROGRAMAR CITA '
+                   'para consultar tus opciones o contacta con recepcion si tienes '
+                   'una solicitud pendiente.')
+    if texto.startswith('confirmar reprogramacion'):
+        result = ejecutar_reprogramacion(tenant_id, negocio, cliente, mensaje_id)
+        if result['status'] == 'completed':
+            return 'Tu cita ha sido reprogramada correctamente.'
+        if result['status'] in ('processing', 'uncertain'):
+            return ('El cambio esta pendiente de verificacion. No puedo confirmar '
+                    'todavia el nuevo horario; por favor consulta con recepcion.')
+        if result['status'] == 'invalid_confirmation':
+            return 'Escribe CONFIRMAR REPROGRAMACION seguido del codigo que recibiste.'
+        return unavailable
+
+    # Preserve separators in dates/times: normalizar is only for intent routing.
+    parts = mensaje.strip().split()
+    if texto.startswith('horarios reprogramacion'):
+        if len(parts) != 4:
+            return 'Escribe HORARIOS REPROGRAMACION codigo AAAA-MM-DD.'
+        op = consultar_operacion(tenant_id, negocio, cliente, mensaje_id, parts[2].lower())
+        if not op:
+            return unavailable
+        try:
+            slots = horarios_reprogramacion(op, parts[3])
+        except (ValueError, RuntimeError):
+            return 'No pude consultar esa fecha. Usa AAAA-MM-DD o intenta mas tarde.'
+        if not slots:
+            return 'No hay horarios disponibles ese dia. Consulta otra fecha.'
+        lines = [f"Horarios disponibles ({op['timezone']}):"]
+        for slot in slots:
+            start = datetime.fromisoformat(slot['start']).astimezone(ZoneInfo(op['timezone']))
+            lines.append(f"ELEGIR HORARIO {parts[2].lower()} {start:%Y-%m-%d %H:%M}")
+        return '\n'.join(lines)
+
+    if texto.startswith('elegir horario'):
+        if len(parts) != 5:
+            return 'Copia un comando ELEGIR HORARIO de las opciones que recibiste.'
+        try:
+            result = seleccionar_horario(tenant_id, negocio, cliente, mensaje_id,
+                                         parts[2].lower(), parts[3], parts[4])
+        except (ValueError, RuntimeError):
+            return unavailable
+        if result['status'] == 'pending':
+            return (f'Nuevo horario seleccionado: {parts[3]} a las {parts[4]}.\n'
+                    'Tu cita original se conserva hasta verificar el cambio.\n'
+                    f"CONFIRMAR REPROGRAMACION {codigo_cita(result['operation_id'])}\n"
+                    'El codigo tiene una vigencia de cinco minutos. '
+                    'La disponibilidad se verifica al confirmar.')
+        if result['status'] == 'target_already_selected':
+            return ('Ya seleccionaste un horario para esta solicitud. Confirma con el '
+                    'codigo recibido o espera a que caduque para iniciar otra.')
+        return unavailable
+
+    citas = consultar_citas(tenant_id, negocio, cliente)
+    if texto.startswith('reprogramar cita '):
+        code = texto.split()[-1]
+        matches = [c for c in citas if codigo_cita(c[0]) == code]
+        if len(matches) != 1:
+            return unavailable
+        result = solicitar_reprogramacion(tenant_id, negocio, cliente, matches[0][0], mensaje_id)
+        if result['status'] != 'pending':
+            return unavailable
+        code = codigo_cita(result['operation_id'])
+        return ('Has seleccionado:\n' + descripcion_cita(matches[0]) +
+                '\nConsulta una fecha escribiendo:\n'
+                f'HORARIOS REPROGRAMACION {code} AAAA-MM-DD\n'
+                'Sustituye AAAA-MM-DD por la fecha deseada. '
+                'Selecciona el nuevo horario en los proximos cinco minutos.')
+    if not citas:
+        return 'No encuentro citas futuras confirmadas asociadas a este numero.'
+    return '\n\n'.join(['Selecciona la cita que deseas reprogramar:'] + [
+        descripcion_cita(c) + f'\nREPROGRAMAR CITA {codigo_cita(c[0])}' for c in citas])

@@ -52,6 +52,11 @@ def buscar_recordatorios():
                   AND m.scheduled_at <= NOW()
                   AND m.expires_at > NOW()
                   AND a.status = 'confirmed'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.appointment_operations o
+                      WHERE o.tenant_id = a.tenant_id AND o.appointment_id = a.id
+                        AND o.status IN ('processing', 'uncertain')
+                  )
                   AND a.reminders_opt_in = true
                   AND a.start_time = m.appointment_start
                   AND a.start_time > NOW()
@@ -151,6 +156,11 @@ def reservar_envio(
                   AND a.id = m.appointment_id
                   AND a.tenant_id = m.tenant_id
                   AND a.status = 'confirmed'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.appointment_operations o
+                      WHERE o.tenant_id = a.tenant_id AND o.appointment_id = a.id
+                        AND o.status IN ('processing', 'uncertain')
+                  )
                   AND a.reminders_opt_in = true
                   AND a.reminders_consent_at IS NOT NULL
                   AND a.google_event_id = %s
