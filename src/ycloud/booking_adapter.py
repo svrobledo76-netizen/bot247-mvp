@@ -70,6 +70,18 @@ def responder_reserva(
     ):
         return None
 
+    from .appointment_management import responder_consulta
+
+    consulta = responder_consulta(
+        tenant_id, negocio, cliente, mensaje
+    )
+
+    if consulta is not None:
+        return {
+            "answer": consulta,
+            "sources": ["booking:management"]
+        }
+
     respuesta = handle_booking(
         mensaje,
         history,

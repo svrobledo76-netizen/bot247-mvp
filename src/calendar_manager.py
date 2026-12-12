@@ -408,6 +408,36 @@ def book_appointment(
             )
 
             if source_message_id is not None:
+
+                # Store appointment ownership independently
+                # of reminder consent.
+
+                cur.execute("""
+                    UPDATE public.appointments a
+                    SET whatsapp_customer_number = m.de,
+                        whatsapp_business_number = m.para
+                    FROM ycloud_test.mensajes m
+                    WHERE a.id = %s
+                      AND a.tenant_id = %s
+                      AND m.id = %s
+                      AND m.tenant_id = a.tenant_id
+                      AND m.direccion = 'inbound'
+                      AND m.estado = 'received'
+                      AND m.de IS NOT NULL
+                      AND m.para IS NOT NULL
+                      AND m.de <> m.para
+                    RETURNING a.id
+                """, (
+                    appointment_id,
+                    tenant_id,
+                    source_message_id
+                ))
+
+                if cur.fetchone() is None:
+                    raise ValueError(
+                        "Propietario de cita no verificable"
+                    )
+
                 from ycloud.reminder_consent import (
                     registrar_consentimiento
                 )
