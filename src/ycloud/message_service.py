@@ -341,7 +341,11 @@ async def enviar_registrado(
     try:
         # Bound the complete request well below the five-minute recovery limit.
         result = await asyncio.wait_for(
-            enviar_mensaje_whatsapp(to, body, **opciones),
+            enviar_mensaje_whatsapp(
+                to, body,
+                external_id=mid,
+                **opciones
+            ),
             timeout=60
         )
 

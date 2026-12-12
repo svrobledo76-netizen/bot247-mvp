@@ -219,6 +219,10 @@ async def enviar_recordatorio(
         language, fecha, hora
     )
 
+    payload["externalId"] = (
+        "contesta:" + str(uuid.UUID(str(mid)))
+    )
+
     autorizado = await run_in_threadpool(
         envio_autorizado,
         mid, tenant_id, sender, to,

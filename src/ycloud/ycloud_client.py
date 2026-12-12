@@ -93,7 +93,8 @@ def extraer_error_proveedor(response):
 
 
 async def enviar_mensaje_whatsapp(
-    to, body, *, sender=None, tenant_id=None
+    to, body, *, sender=None, tenant_id=None,
+    external_id=None
 ):
     config = obtener_configuracion()
 
@@ -151,6 +152,11 @@ async def enviar_mensaje_whatsapp(
         "type": "text",
         "text": {"body": body}
     }
+
+    if external_id is not None:
+        payload["externalId"] = (
+            "contesta:" + str(uuid.UUID(str(external_id)))
+        )
 
     # Simulacion sin llamadas externas.
     if config["mode"] == "mock":
