@@ -173,6 +173,8 @@ def marcar_sending(mid, *, tenant_id=None, sender=None):
                   AND m.tenant_id = %s
                   AND m.direccion = 'outbound'
                   AND m.estado = 'pending'
+                  AND m.purpose = 'conversation'
+                  AND m.tipo = 'text'
                   AND m.de = %s
                   AND NOT EXISTS (
                       SELECT 1

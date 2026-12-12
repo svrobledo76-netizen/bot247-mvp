@@ -321,3 +321,28 @@ def recuperar_generaciones(
     ))
 
     return [row[0] for row in cur.fetchall()]
+
+
+def completar_respuesta_fija(
+    cur, tenant_id, mensaje_id, respuesta
+):
+
+    generacion_id = encolar_generacion(
+        cur, tenant_id, mensaje_id
+    )
+
+    if generacion_id is None:
+        return None
+
+    job = reservar_generacion(
+        cur, tenant_id, mensaje_id
+    )
+
+    if job is None:
+        raise RuntimeError(
+            "No se pudo reservar respuesta fija"
+        )
+
+    return completar_generacion(
+        cur, job, respuesta
+    )

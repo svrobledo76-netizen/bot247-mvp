@@ -181,13 +181,35 @@ def request_patient_name():
     )
 
 
-def patient_summary(proposal, name):
+def patient_summary(
+    proposal, name, tenant_id=None,
+    source_message_id=None
+):
+
+    pregunta = (
+        "\u00bfConfirmamos? Responde s\u00ed para confirmar."
+    )
+
+    if tenant_id is not None and source_message_id is not None:
+
+        from ycloud.reminder_consent import (
+            oferta_recordatorios_disponible
+        )
+
+        if oferta_recordatorios_disponible(tenant_id):
+
+            pregunta = (
+                "\u00bfConfirmamos? Responde SI para confirmar "
+                "o SI CON RECORDATORIOS para recibir avisos "
+                "por WhatsApp 24 horas y 1 hora antes."
+            )
+
     return (
         "Estos son los datos de tu cita:\n"
         f"Paciente: {name}\n"
         f"Servicio: {proposal['service'].removesuffix(' DEMO')}\n"
         f"Fecha y hora: {format_slot(proposal)}\n"
-        "\u00bfConfirmamos? Responde s\u00ed para confirmar."
+        + pregunta
     )
 
 
@@ -235,7 +257,8 @@ def handle_booking(
 
     confirmations = {
         "si", "si por favor", "confirmo",
-        "si confirmo", "si confirmo mi cita"
+        "si confirmo", "si confirmo mi cita",
+        "si con recordatorios"
     }
 
 
@@ -318,7 +341,7 @@ def handle_booking(
 
         if pending.get("customer_name"):
             if pending["customer_name"] == name:
-                return patient_summary(pending, name)
+                return patient_summary(pending, name, tenant_id, source_message_id)
 
             return (
                 "Ya hay un paciente registrado en esta propuesta. "
@@ -335,7 +358,7 @@ def handle_booking(
                 "Consulta nuevamente el horario."
             )
 
-        return patient_summary(pending, name)
+        return patient_summary(pending, name, tenant_id, source_message_id)
 
     if text in confirmations and "?" not in mensaje:
 

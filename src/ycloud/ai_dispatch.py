@@ -67,6 +67,7 @@ def seleccionar_respuesta_ia(
               NOW() - INTERVAL '24 hours'
           AND s.direccion = 'outbound'
           AND s.estado = 'pending'
+          AND s.purpose = 'conversation'
           AND s.tipo = 'text'
           AND s.de = m.para
           AND s.para = m.de

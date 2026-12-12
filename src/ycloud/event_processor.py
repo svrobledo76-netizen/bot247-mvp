@@ -13,6 +13,9 @@ from .auto_reply import encolar_respuesta
 from .ai_activation import encolar_inteligente
 from .message_status import procesar_saliente
 from .human_takeover import procesar_intervencion_humana
+from .reminder_consent import revocar_consentimiento
+from .ai_queue import completar_respuesta_fija
+
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -126,6 +129,38 @@ def procesar_entrante(cur, evento):
 
     if row is not None:
         mensaje_id = str(row[0])
+
+        if revocar_consentimiento(
+            cur, tenant, recipient, sender, body
+        ):
+            cur.execute("SAVEPOINT confirmar_baja")
+
+            try:
+                completar_respuesta_fija(
+                    cur,
+                    tenant,
+                    mensaje_id,
+                    "Hemos desactivado tus recordatorios "
+                    "autom\u00e1ticos. Tus citas programadas "
+                    "permanecen vigentes."
+                )
+
+            except Exception as exc:
+                cur.execute(
+                    "ROLLBACK TO SAVEPOINT confirmar_baja"
+                )
+
+                logger.warning(
+                    "Confirmacion de baja no encolada: %s",
+                    type(exc).__name__
+                )
+
+            finally:
+                cur.execute(
+                    "RELEASE SAVEPOINT confirmar_baja"
+                )
+
+            return "processed"
 
         respuesta_fija = None
 

@@ -23,11 +23,23 @@ from .appointment_recovery import (
     RECOVERY_INTERVAL
 )
 
+from .reminder_consent import recordatorios_activos
+from .reminder_scheduler import mantenimiento_recordatorios
+from .reminder_dispatch import despachar_recordatorio
+from .reminder_sync import (
+    sincronizar_citas_pendientes,
+    SYNC_INTERVAL
+)
+
+
+
 logger = logging.getLogger("conecta.ycloud")
 
 RETENTION_DAYS = 30
 MAINTENANCE_SECONDS = 3600
 RECOVERY_SECONDS = 60
+REMINDER_MAINTENANCE_SECONDS = 60
+REMINDER_DISPATCH_SECONDS = 5
 
 
 def recuperar_envios(cur, tenant):
@@ -255,6 +267,73 @@ def configuraciones_pendientes():
     return configuraciones
 
 
+
+
+async def trabajador_recordatorios():
+    ultimo_mantenimiento_reminders = None
+    ultimo_despacho_reminders = None
+    ultima_sincronizacion_reminders = None
+
+    while True:
+        ahora = time.monotonic()
+
+        if recordatorios_activos():
+
+            try:
+
+                if (
+                    ultima_sincronizacion_reminders is None
+                    or ahora - ultima_sincronizacion_reminders
+                    >= SYNC_INTERVAL
+                ):
+
+                    ultima_sincronizacion_reminders = ahora
+
+                    resumen_sync = await run_in_threadpool(
+                        sincronizar_citas_pendientes
+                    )
+
+                    if resumen_sync["revisadas"]:
+                        logger.info(
+                            "Reminder sync: %s",
+                            resumen_sync
+                        )
+
+                if (
+                    ultimo_mantenimiento_reminders is None
+                    or ahora - ultimo_mantenimiento_reminders
+                    >= REMINDER_MAINTENANCE_SECONDS
+                ):
+
+                    ultimo_mantenimiento_reminders = ahora
+
+                    await run_in_threadpool(
+                        mantenimiento_recordatorios
+                    )
+
+                if (
+                    ultimo_despacho_reminders is None
+                    or ahora - ultimo_despacho_reminders
+                    >= REMINDER_DISPATCH_SECONDS
+                ):
+
+                    ultimo_despacho_reminders = ahora
+
+                    await despachar_recordatorio()
+
+            except asyncio.CancelledError:
+                raise
+
+            except Exception as exc:
+
+                logger.error(
+                    "Reminder worker error: %s",
+                    type(exc).__name__
+                )
+
+        await asyncio.sleep(2)
+
+
 async def trabajador():
 
     ultimo_mantenimiento = None
@@ -265,6 +344,10 @@ async def trabajador():
 
     tarea_recuperacion = asyncio.create_task(
         trabajador_recuperacion_citas()
+    )
+
+    tarea_recordatorios = asyncio.create_task(
+        trabajador_recordatorios()
     )
 
     try:
@@ -434,9 +517,11 @@ async def trabajador():
 
     finally:
         tarea_recuperacion.cancel()
+        tarea_recordatorios.cancel()
 
         await asyncio.gather(
             tarea_recuperacion,
+            tarea_recordatorios,
             return_exceptions=True
         )
 

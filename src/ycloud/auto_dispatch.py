@@ -48,6 +48,7 @@ def seleccionar_respuesta(cur):
           AND entrada.tenant_id = salida.tenant_id
           AND salida.direccion = 'outbound'
           AND salida.estado = 'pending'
+          AND salida.purpose = 'conversation'
           AND salida.tipo = 'text'
           AND salida.de = %s
           AND salida.para = %s

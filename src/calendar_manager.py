@@ -407,6 +407,18 @@ def book_appointment(
                 )
             )
 
+            if source_message_id is not None:
+                from ycloud.reminder_consent import (
+                    registrar_consentimiento
+                )
+
+                registrar_consentimiento(
+                    cur,
+                    tenant_id,
+                    appointment_id,
+                    source_message_id
+                )
+
         conn.commit()
 
     except (ExclusionViolation, UniqueViolation):
