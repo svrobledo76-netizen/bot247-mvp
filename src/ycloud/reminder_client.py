@@ -130,6 +130,17 @@ def envio_autorizado(
                       AND m.scheduled_at <= NOW()
                       AND m.expires_at > NOW()
                       AND a.status = 'confirmed'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM public.appointment_operations o
+                          WHERE o.tenant_id = a.tenant_id
+                            AND o.appointment_id = a.id
+                            AND o.operation = 'cancel'
+                            AND o.status IN (
+                                'processing',
+                                'uncertain'
+                            )
+                      )
                       AND a.start_time > NOW()
                       AND a.start_time =
                           m.appointment_start

@@ -17,6 +17,7 @@ from .ai_activation import (
     configuracion_individual
 )
 from .ai_queue import recuperar_generaciones
+from .appointment_operations import recuperar_cancelaciones
 from .appointment_recovery import (
     recuperacion_activa,
     recuperar_citas,
@@ -204,6 +205,21 @@ async def trabajador_recuperacion_citas():
         try:
             if recuperacion_activa():
                 await run_in_threadpool(recuperar_citas)
+
+            if os.getenv(
+                "YCLOUD_APPOINTMENT_OPERATIONS_ENABLED",
+                "false"
+            ).lower() == "true":
+
+                cancelaciones = await run_in_threadpool(
+                    recuperar_cancelaciones
+                )
+
+                if cancelaciones:
+                    logger.info(
+                        "Cancelaciones recuperadas=%s",
+                        cancelaciones
+                    )
 
         except asyncio.CancelledError:
             raise

@@ -7,6 +7,8 @@ from google_auth_oauthlib.flow import Flow
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
+from google_auth_httplib2 import AuthorizedHttp
+import httplib2
 from db import get_conn
 
 load_dotenv()
@@ -124,7 +126,13 @@ def get_credentials(tenant_id):
         scopes=SCOPES,
     )
 
-    credentials.refresh(Request())
+    solicitud = Request()
+
+    def solicitud_limitada(*args, **kwargs):
+        kwargs["timeout"] = 20
+        return solicitud(*args, **kwargs)
+
+    credentials.refresh(solicitud_limitada)
 
     return credentials
 
@@ -133,7 +141,10 @@ def get_calendar_service(tenant_id):
     return build(
         "calendar",
         "v3",
-        credentials=get_credentials(tenant_id),
+        http=AuthorizedHttp(
+            get_credentials(tenant_id),
+            http=httplib2.Http(timeout=20)
+        ),
         cache_discovery=False,
     )
 

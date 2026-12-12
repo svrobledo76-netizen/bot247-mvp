@@ -136,13 +136,13 @@ def procesar_generacion(
             if responder is None:
                 from .conversation_state import interpretar, resolver, guardar_contexto
                 tipo, _ = interpretar(pregunta)
-                from .appointment_management import solicita_consulta
+                from .appointment_management import solicita_gestion
 
                 ruta_directa = (
                     tipo is not None
                     and not (
                         permite_reservas
-                        and solicita_consulta(pregunta)
+                        and solicita_gestion(pregunta)
                     )
                 )
 

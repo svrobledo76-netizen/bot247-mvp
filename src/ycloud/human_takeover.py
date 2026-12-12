@@ -274,6 +274,17 @@ def procesar_intervencion_humana(cur, evento):
           AND session_hash = %s
     """, (tenant, session_digest(sid)))
 
+    cur.execute("""
+        UPDATE public.appointment_operations
+        SET status = 'expired',
+            last_error = 'human_takeover',
+            updated_at = NOW()
+        WHERE tenant_id = %s
+          AND business_number = %s
+          AND customer_number = %s
+          AND status = 'pending'
+    """, (tenant, negocio, cliente))
+
     return "processed"
 
 

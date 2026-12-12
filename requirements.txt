@@ -13,3 +13,5 @@ google-api-python-client
 google-auth-oauthlib
 cryptography
 tzdata
+google-auth-httplib2==0.4.4
+httplib2==0.32.1

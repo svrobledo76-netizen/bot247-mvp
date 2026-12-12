@@ -70,7 +70,24 @@ def responder_reserva(
     ):
         return None
 
-    from .appointment_management import responder_consulta
+    from .appointment_management import (
+        responder_consulta,
+        responder_cancelacion
+    )
+
+    cancelacion = responder_cancelacion(
+        tenant_id,
+        negocio,
+        cliente,
+        mensaje_id,
+        mensaje
+    )
+
+    if cancelacion is not None:
+        return {
+            "answer": cancelacion,
+            "sources": ["booking:cancellation"]
+        }
 
     consulta = responder_consulta(
         tenant_id, negocio, cliente, mensaje
