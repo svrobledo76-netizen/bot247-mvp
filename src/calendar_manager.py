@@ -463,6 +463,65 @@ def book_appointment(
 
         return {"status": "unavailable"}
 
+    # Final Human Takeover check before external booking.
+
+    if source_message_id is not None:
+
+        from ycloud.human_takeover import (
+            takeover_activo,
+            mensaje_intervenido
+        )
+
+        if takeover_activo():
+
+            try:
+                conn = get_conn()
+
+                try:
+                    with conn.cursor() as cur:
+
+                        cur.execute("""
+                            SELECT de, para
+                            FROM ycloud_test.mensajes
+                            WHERE id = %s
+                              AND tenant_id = %s
+                              AND direccion = 'inbound'
+                        """, (
+                            source_message_id,
+                            tenant_id
+                        ))
+
+                        origen = cur.fetchone()
+
+                        bloqueado = (
+                            origen is None
+                            or mensaje_intervenido(
+                                cur,
+                                tenant_id,
+                                origen[1],
+                                origen[0],
+                                source_message_id
+                            )
+                        )
+
+                finally:
+                    conn.close()
+
+            except Exception:
+                bloqueado = True
+
+            if bloqueado:
+
+                update_appointment(
+                    appointment_id,
+                    "failed",
+                    event_id
+                )
+
+                return {
+                    "status": "unavailable"
+                }
+
     try:
         event = google.events().insert(
             calendarId=data["calendar_id"],

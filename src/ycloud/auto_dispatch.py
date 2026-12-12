@@ -1,3 +1,4 @@
+from .human_takeover import ia_pausada
 import os
 from uuid import UUID
 from contextlib import closing
@@ -31,6 +32,9 @@ def seleccionar_respuesta(cur):
 
     if not numero_valido(sender) or sender == recipient:
         raise ValueError("Emisor invalido")
+
+    if ia_pausada(cur, tenant, sender, recipient):
+        return None
 
     if canal_bloqueado(cur, tenant, sender):
         return None

@@ -1,3 +1,4 @@
+from .human_takeover import mensaje_intervenido, intervencion_vigente
 import os
 from .booking_config import mensaje_admitido, reservas_activas
 from contextlib import closing
@@ -117,6 +118,12 @@ def procesar_generacion(
             if not entrada_admitida(cur, tenant_id, numero_negocio, mensaje_id):
                 return None
 
+            if mensaje_intervenido(
+                cur, tenant_id, numero_negocio,
+                cliente_autorizado, mensaje_id
+            ):
+                return None
+
             job = reservar_generacion(
                 cur, tenant_id, mensaje_id
             )
@@ -187,6 +194,15 @@ def procesar_generacion(
     # La transaccion anterior ya termino.
     # No mantenemos abierta la conexion durante Gemini.
 
+    if intervencion_vigente(
+        tenant_id, numero_negocio,
+        cliente_autorizado, mensaje_id
+    ):
+        return {
+            "estado": "lease_lost",
+            "generacion_id": job["id"]
+        }
+
     usar_estado = responder is None
     servicio_contexto = None
     try:
@@ -218,6 +234,16 @@ def procesar_generacion(
                 )
 
             if resultado is None:
+
+                if intervencion_vigente(
+                    tenant_id, numero_negocio,
+                    cliente_autorizado, mensaje_id
+                ):
+                    return {
+                        "estado": "lease_lost",
+                        "generacion_id": job["id"]
+                    }
+
                 resultado = responder(
                     tenant_id, pregunta, history=[]
                 )
@@ -293,6 +319,15 @@ def procesar_generacion(
 
             if usar_estado and not entrada_admitida(cur, tenant_id, numero_negocio, mensaje_id):
                 return {"estado": "lease_lost", "generacion_id": job["id"]}
+            if mensaje_intervenido(
+                cur, tenant_id, numero_negocio,
+                cliente_autorizado, mensaje_id
+            ):
+                return {
+                    "estado": "lease_lost",
+                    "generacion_id": job["id"]
+                }
+
             salida_id = completar_generacion(
                 cur, job, respuesta
             )

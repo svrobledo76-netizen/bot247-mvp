@@ -12,6 +12,7 @@ from .event_repository import conectar
 from .auto_reply import encolar_respuesta
 from .ai_activation import encolar_inteligente
 from .message_status import procesar_saliente
+from .human_takeover import procesar_intervencion_humana
 
 logger = logging.getLogger("conecta.ycloud")
 
@@ -170,6 +171,11 @@ def procesar_siguiente(event_id=None):
             try:
                 if tipo == "whatsapp.inbound_message.received":
                     estado = procesar_entrante(cur, payload)
+
+                elif tipo == "whatsapp.smb.message.echoes":
+                    estado = procesar_intervencion_humana(
+                        cur, payload
+                    )
 
                 elif tipo == "whatsapp.message.updated":
                     estado = procesar_saliente(cur, payload)

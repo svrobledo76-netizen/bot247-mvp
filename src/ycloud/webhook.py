@@ -14,7 +14,8 @@ logger = logging.getLogger("conecta.ycloud")
 
 EVENTOS = {
     "whatsapp.inbound_message.received",
-    "whatsapp.message.updated"
+    "whatsapp.message.updated",
+    "whatsapp.smb.message.echoes"
 }
 
 MAX_BYTES = 262144

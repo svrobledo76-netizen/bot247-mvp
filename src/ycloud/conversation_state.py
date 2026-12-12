@@ -76,8 +76,9 @@ def guardar_contexto(cur, tenant, negocio, cliente, mid, servicio):
         ON CONFLICT (tenant_id,negocio,cliente) DO UPDATE SET
           servicio=EXCLUDED.servicio, ultimo_mensaje=EXCLUDED.ultimo_mensaje,
           actualizado_en=EXCLUDED.actualizado_en
-        WHERE (e.actualizado_en,e.ultimo_mensaje) <
-              (EXCLUDED.actualizado_en,EXCLUDED.ultimo_mensaje)
+        WHERE e.ultimo_mensaje IS NULL
+            OR (e.actualizado_en,e.ultimo_mensaje) <
+               (EXCLUDED.actualizado_en,EXCLUDED.ultimo_mensaje)
     """, (servicio,mid,tenant,cliente,negocio))
     return cur.rowcount == 1
 

@@ -1,3 +1,4 @@
+from .human_takeover import mensaje_intervenido
 from .booking_config import mensaje_admitido, reservas_activas
 import os
 
@@ -116,6 +117,15 @@ def encolar_inteligente(cur, mensaje_id):
 
         if not negocio["ai_enabled"]:
             return None
+
+    if mensaje_intervenido(
+        cur,
+        config["tenant_id"],
+        config["negocio"],
+        config["cliente"],
+        mensaje_id
+    ):
+        return None
 
     if canal_bloqueado(
         cur,

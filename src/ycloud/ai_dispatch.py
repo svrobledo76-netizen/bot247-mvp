@@ -1,3 +1,4 @@
+from .human_takeover import ia_pausada
 import os
 from .booking_config import mensaje_admitido
 from contextlib import closing
@@ -30,6 +31,12 @@ def seleccionar_respuesta_ia(
 
         if not negocio["ai_enabled"]:
             return None
+
+    if ia_pausada(
+        cur, config["tenant_id"],
+        config["negocio"], config["cliente"]
+    ):
+        return None
 
     if canal_bloqueado(
         cur,

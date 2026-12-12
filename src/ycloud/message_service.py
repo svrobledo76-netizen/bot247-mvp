@@ -1,3 +1,4 @@
+from .human_takeover import takeover_activo, mensaje_intervenido
 import asyncio
 import os
 from uuid import UUID
@@ -131,6 +132,38 @@ def marcar_sending(mid, *, tenant_id=None, sender=None):
             """, (tenant, sender))
             if cur.fetchone()[0]:
                 return None
+
+            if takeover_activo():
+
+                cur.execute("""
+                    SELECT para, respuesta_a
+                    FROM ycloud_test.mensajes
+                    WHERE id = %s
+                      AND tenant_id = %s
+                      AND de = %s
+                      AND direccion = 'outbound'
+                      AND estado = 'pending'
+                """, (mid, tenant, sender))
+
+                candidato = cur.fetchone()
+
+                if candidato and candidato[1] is not None:
+
+                    if mensaje_intervenido(
+                        cur, tenant, sender,
+                        candidato[0], candidato[1]
+                    ):
+                        cur.execute("""
+                            UPDATE ycloud_test.mensajes
+                            SET estado = 'failed',
+                                fecha_actualizacion = NOW()
+                            WHERE id = %s
+                              AND tenant_id = %s
+                              AND de = %s
+                              AND estado = 'pending'
+                        """, (mid, tenant, sender))
+
+                        return None
 
             cur.execute("""
                 UPDATE ycloud_test.mensajes AS m

@@ -1,3 +1,4 @@
+from .human_takeover import intervencion_vigente
 import os
 from uuid import UUID
 from .tenant_router import obtener_tenant
@@ -63,6 +64,11 @@ def responder_reserva(
         "role": "user",
         "parts": [{"text": mensaje}]
     })
+
+    if intervencion_vigente(
+        tenant_id, negocio, cliente, mensaje_id
+    ):
+        return None
 
     respuesta = handle_booking(
         mensaje,
